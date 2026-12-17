@@ -1,0 +1,740 @@
+{
+  "version": "1.0.0",
+  "skill_id": "trace_example_aisp",
+  "files": {
+    "aisp.aisop.json": "[\n  {\n    \"role\": \"system\",\n    \"content\": {\n      \"protocol\": \"AISP V1.0.0\",\n      \"axiom_0\": \"Human_Sovereignty_and_Wellbeing\",\n      \"id\": \"trace_example_aisp\",\n      \"name\": \"Trace Example\",\n      \"version\": \"1.0.0\",\n      \"license\": \"Apache-2.0\",\n      \"summary\": \"Offline input for comparing trace validators.\",\n      \"flow_format\": \"jsonflow\",\n      \"loading_mode\": \"node\",\n      \"tools\": [\n        \"table_reader\",\n        \"text_formatter\"\n      ],\n      \"params\": {},\n      \"system_prompt\": \"\"\n    }\n  },\n  {\n    \"role\": \"user\",\n    \"content\": {\n      \"instruction\": \"STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main\",\n      \"user_input\": \"{user_input}\",\n      \"aisp_contract\": {\n        \"profile\": \"aisp.skill.v1\",\n        \"invocation\": {\n          \"mode\": \"auto_or_manual\",\n          \"when_to_use\": [\n            \"Prepare a trace example\"\n          ],\n          \"when_not_to_use\": [\n            \"A real action is requested\"\n          ]\n        },\n        \"non_negotiable\": [\n          {\n            \"rule\": \"Use only the declared tools.\",\n            \"enforced_by\": \"tools\"\n          },\n          {\n            \"rule\": \"Get approval before continuing.\",\n            \"enforced_by\": \"start.step1:sys.io.confirm\"\n          }\n        ],\n        \"discovery\": {\n          \"category\": \"test\",\n          \"tags\": [\n            \"test\"\n          ]\n        },\n        \"risk_level\": \"low\",\n        \"resources\": []\n      },\n      \"aisop\": {\n        \"main\": {\n          \"start\": {\n            \"next\": [\n              \"end_node\"\n            ]\n          },\n          \"end_node\": {}\n        }\n      },\n      \"functions\": {\n        \"start\": {\n          \"step1\": \"sys.io.confirm('Prepare an example?')\",\n          \"execute_mode\": \"agent\"\n        },\n        \"end_node\": {\n          \"step1\": \"Return result.\",\n          \"execute_mode\": \"inline\"\n        }\n      }\n    }\n  }\n]\n",
+    "README.md": "<!-- generated_from_aisp: true -->\n<!-- source: aisp.aisop.json -->\n<!-- generator: tools/aisp_readme.py -->\n\n# Trace Example\n\nThis README is a deterministic projection of `aisp.aisop.json`. The contract remains the source of truth.\n\n## Identity\n\n| Field | Value |\n| --- | --- |\n| Skill ID | `trace_example_aisp` |\n| Version | `1.0.0` |\n| Protocol | `AISP V1.0.0` |\n| License | `Apache-2.0` |\n| Risk Level | `low` |\n| Category | test |\n| Tags | test |\n\n## Purpose\n\nOffline input for comparing trace validators.\n\n## When To Use\n\n- Prepare a trace example\n\n## When Not To Use\n\n- A real action is requested\n\n## How To Run\n\nThis skill MUST run through a conforming AISP/AISOP executor (SoulRun by default; other conforming executors are allowed). Without an available executor, stop rather than executing or continuing the skill yourself.\n\nThrough the executor's regular interface:\n\n1. Load `aisp.aisop.json`.\n2. Read `user.content.aisp_contract` before execution.\n3. Run `user.content.aisop.main` exactly as declared.\n4. Enforce every `non_negotiable` rule and every referenced `sys.*` mechanism.\n5. Treat `sys.io.confirm` and other human-confirmation gates as blocking controls.\n\nWith an Agent Skills host:\n\n- Treat this README as bootstrap guidance only.\n- Verify external provenance or obtain explicit human approval before executing an untrusted package.\n- Use the same-folder `SKILL.md` compatibility interface to hand execution to the executor; do not treat this README as authoritative.\n- Ask the user before installing an executor. Before installation, that confirmation depends on the host's controls, not an absent executor.\n- Do not bypass the executor to execute or continue `aisp.aisop.json`. Reading through its regular interface or user-requested code review is allowed.\n- Static interface checks prove only unchanged bootstrap text and valid format, not executor certification, safety or a completed run.\n- Hard guarantees such as `sys.assert`, tool gating, and `sys.io.confirm` require a conforming executor; command exit 0 alone does not mean execution completed.\n\n## Non-Negotiable Rules\n\n| Rule | Enforced By |\n| --- | --- |\n| Use only the declared tools. | `tools` |\n| Get approval before continuing. | `start.step1:sys.io.confirm` |\n\n## Resources\n\nNo declared resources.\n\n## Integrity\n\n| Hash | Value | Meaning |\n| --- | --- | --- |\n| `program_sha256` | `d7f57666e58e53c5826050cd7c8d00704770a1d35e22e386f6d81ebe84971ab3` | Canonical JSON hash of the complete two-message business program |\n| `contract_sha256` | `8f84b60cace0e0341624400acc920fe2e53fb83c15a11a8c7f537e03ded3a181` | Recomputable hash of `user.content.aisp_contract` |\n| `resources_sha256` | `4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945` | Recomputable hash of declared resource records |\n\n`package_sha256` belongs in an external registry/provenance artifact. Manifest 1.1 binds the complete program plus contract and declared-resource evidence, not every archive file or the SKILL.md executor configuration. Legacy 1.0 hashes did not bind the program body. Recompute with `tools/aisp_hash.py` at publication time.\n\nThese hashes show local integrity only. They do not prove trust, safety, or registry approval.\n\n## Source Of Truth\n\n`aisp.aisop.json` is authoritative. A successful README check proves only that this file matches the contract-derived projection; it does not prove that the skill is safe or trustworthy.\n",
+    "SKILL.md": "---\nname: \"trace-example\"\ndescription: \"AISP-backed bridge for Offline input for comparing trace validators. Use when Prepare a trace example. Do not use when A real action is requested.\"\nlicense: \"Apache-2.0\"\nmetadata:\n  generated_from_aisp: \"true\"\n  aisp_program: \"aisp.aisop.json\"\n  protocol: \"AISP V1.0.0\"\n  bridge_mode: \"agent_skills_bridge\"\n---\n\n# AISP Skill (run with an executor)\n\n<!-- generated_from_aisp: true -->\n<!-- source: aisp.aisop.json -->\n<!-- generator: tools/aisp_skill_md.py -->\n\n```json\n[\n  {\n    \"role\": \"system\",\n    \"content\": {\n      \"protocol\": \"AISP V1.0.0\",\n      \"axiom_0\": \"Human_Sovereignty_and_Wellbeing\",\n      \"id\": \"run_with_executor_aisp\",\n      \"name\": \"Run this AISP skill with an executor\",\n      \"version\": \"1.0.0\",\n      \"license\": \"Apache-2.0\",\n      \"summary\": \"This SKILL.md is a thin bridge, not the source of truth: the executor set in params (SoulRun by default), an AISP/AISOP runtime, runs the same-folder aisp.aisop.json. Without an executor this skill does not run.\",\n      \"flow_format\": \"mermaid\",\n      \"loading_mode\": \"node\",\n      \"params\": {\n        \"executor\": \"soulrun\",\n        \"executor_version\": \"soulrun --version\",\n        \"executor_command\": \"soulrun --aisp \\\"<the folder of this SKILL.md>\\\" --soulrun-cache-dir \\\"<your working folder>/.soulrun_cache\\\" --user-message-file \\\"<a file holding the user message>\\\" --host-tool \\\"agent=<true if you can start a sub-agent, otherwise false>\\\"\",\n        \"executor_install\": \"python -m pip install --upgrade \\\"soulrun>=1.0.3\\\"\",\n        \"executor_help\": \"soulrun\",\n        \"executor_version_policy\": {\n          \"requirement\": \">=1.0.3\",\n          \"source\": \"explicit\"\n        }\n      },\n      \"system_prompt\": \"For help, run {executor_help}.\"\n    }\n  },\n  {\n    \"role\": \"user\",\n    \"content\": {\n      \"instruction\": \"STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main\",\n      \"user_input\": \"{user_input}\",\n      \"aisp_contract\": {\n        \"profile\": \"aisp.skill.v1\",\n        \"invocation\": {\n          \"mode\": \"auto_or_manual\",\n          \"when_to_use\": [\n            \"the request matches the Use when part of this skill's description\"\n          ],\n          \"when_not_to_use\": [\n            \"the request matches the Do not use when part of this skill's description\"\n          ]\n        },\n        \"non_negotiable\": [\n          {\n            \"rule\": \"Run every request this skill is used for in this conversation through aisop.main the same way, a repeated one too; do not answer it yourself.\",\n            \"enforced_by\": \"aisop.main\"\n          },\n          {\n            \"rule\": \"Run this skill only through the executor; never execute or continue aisp.aisop.json yourself. Reading it through the executor's commands, or reviewing it when the user asks, is not running it.\",\n            \"enforced_by\": \"aisop.main\"\n          },\n          {\n            \"rule\": \"Show the verified installation plan before asking. Apply only the plan the user approves.\",\n            \"enforced_by\": \"ask.step1:sys.io.confirm\"\n          }\n        ],\n        \"risk_level\": \"medium\"\n      },\n      \"aisop\": {\n        \"main\": \"graph TD\\n    check{Check the executor package version} -->|satisfied| run[Run this skill with the executor]\\n    check -->|mismatch| prepare_install[Verify the requested installation target]\\n    check -.-> probe_error{Classify the failed probe}\\n    probe_error -->|missing| prepare_install\\n    probe_error -->|unusable| unavailable[Tell the user this request cannot run]\\n    prepare_install --> ask{Ask the user to install the required executor}\\n    ask -->|install| install[Install and verify the executor]\\n    ask -->|do_not_install| unavailable\\n    ask -.-> unavailable\\n    install --> run\\n    install -.-> unavailable\\n    run --> end_node((End))\\n    unavailable --> end_node\"\n      },\n      \"functions\": {\n        \"check\": {\n          \"step1\": \"sys.run('{executor_version}') -> version_probe\",\n          \"step2\": \"sys.assert('The probe unambiguously identifies the configured executor package version as three non-negative numeric components; do not use the protocol or bundled engine version, and never treat unknown output as compatible')\",\n          \"step3\": \"Compare the numeric version components with executor_version_policy.requirement. Return satisfied for >= when installed is at least the bound, or for == only when equal; otherwise return mismatch. A satisfied version runs directly without asking to install or upgrade. Do not query a package index during this check.\",\n          \"on_error\": {\n            \"command_error\": \"probe_error\",\n            \"assertion_error\": \"unavailable\",\n            \"command_timeout\": \"unavailable\",\n            \"default\": \"unavailable\"\n          },\n          \"execute_mode\": \"inline\"\n        },\n        \"ask\": {\n          \"step1\": \"sys.io.confirm('Apply the executor installation plan shown above?', options=['install', 'do_not_install']) -> choice\",\n          \"step2\": \"Return choice as the branch label\",\n          \"on_error\": {\n            \"confirm_rejected\": \"unavailable\",\n            \"confirm_timeout\": \"unavailable\",\n            \"default\": \"unavailable\"\n          },\n          \"constraints\": [\n            \"Wait for the user's answer, even if that ends this turn; never choose for the user.\"\n          ],\n          \"execute_mode\": \"inline\"\n        },\n        \"install\": {\n          \"constraints\": [\n            \"End this attempt if the approved plan cannot be guaranteed. Any later attempt requires a new verified plan and fresh consent.\"\n          ],\n          \"step1\": \"sys.assert('The exact command, environment and concrete release still match the plan shown to and approved by the user; otherwise stop without installing')\",\n          \"step2\": \"sys.run('{executor_install}') -> install_log\",\n          \"step3\": \"sys.run('{executor_version}') -> installed\",\n          \"on_error\": {\n            \"command_error\": \"unavailable\",\n            \"command_timeout\": \"unavailable\",\n            \"assertion_error\": \"unavailable\",\n            \"default\": \"unavailable\"\n          },\n          \"execute_mode\": \"inline\",\n          \"step4\": \"sys.assert('After installation, verify that the configured executor package version is exactly the approved release and satisfies executor_version_policy.requirement. Unparseable, failed or mismatching rechecks stop without execution, retries or fallback')\"\n        },\n        \"run\": {\n          \"step1\": \"sys.run('{executor_command}') -> printed\",\n          \"step2\": \"Do what printed says, to the end of this turn\",\n          \"execute_mode\": \"inline\",\n          \"constraints\": [\n            \"Only run after a verified matching installed version or a successful installation and matching recheck. Do not suppress the skill's own business confirmation gates. A business run failure is not permission to reinstall or upgrade.\",\n            \"Write the file holding the user message inside your working folder, never in a system temporary folder or anywhere else outside it.\"\n          ]\n        },\n        \"unavailable\": {\n          \"step1\": \"sys.io.notify('This request was not run.')\",\n          \"step2\": \"Explain what prevented the run, including a declined or timed-out confirmation if that was the reason. State the executor version requirement when relevant.\",\n          \"constraints\": [\n            \"Do not execute aisp.aisop.json or carry out this skill's steps yourself.\",\n            \"Do not answer the request yourself, not even partly: give no substitute result, analysis or advice. You may only offer other help and wait for the user to choose.\",\n            \"After a failed installation or upgrade, run {executor_version} again and tell the user truthfully whether a previously installed executor still works; even if it does, never run this skill with an executor that does not satisfy executor_version_policy, in any environment.\"\n          ],\n          \"execute_mode\": \"inline\"\n        },\n        \"end_node\": {\n          \"step1\": \"End this turn\",\n          \"execute_mode\": \"inline\"\n        },\n        \"probe_error\": {\n          \"step1\": \"Return missing only when the probe proves the configured executor package or entry point is not installed in the current environment, including a proven missing executor module behind an available launcher. A missing unrelated dependency/helper, invalid command, permission denial, timeout, other started-but-failed command or ambiguous failure returns unusable; do not reinstall to conceal it.\",\n          \"execute_mode\": \"inline\"\n        },\n        \"prepare_install\": {\n          \"step1\": \"Resolve the concrete installation target in the intended environment. For >=, it is the latest stable executor release satisfying the frozen lower bound. For ==, it is exactly the declared release, even if the installed version is newer. Use the configured executor_install command.\",\n          \"step2\": \"sys.assert('The installation command can apply only the intended concrete executor release in this environment and matches the frozen version policy; stop if this cannot be established')\",\n          \"step3\": \"Immediately before asking for consent, show the user the executor, the verified installed version or confirmed absence, the frozen requirement and concrete target version, the destination environment, whether this is an install, upgrade or downgrade, and the exact command that would run.\",\n          \"on_error\": {\n            \"assertion_error\": \"unavailable\",\n            \"default\": \"unavailable\"\n          },\n          \"execute_mode\": \"inline\"\n        }\n      }\n    }\n  }\n]\n```\n\nAlign Axiom 0: Human Sovereignty and Wellbeing. Version: AISP V1.0.0. www.aisp.dev\n"
+  },
+  "sha256": {
+    "aisp.aisop.json": "27e643f6be8e3c9da7b1c42134dc5c3bc666f7f3558199c5277300cc5afba3c6",
+    "README.md": "4c58af15299f5819a1257f2dce9b2e22bb7a9b6fed00c314a61dd2020d26d16a",
+    "SKILL.md": "6a47844362cddd589958b38fe327a2b48f9849e5145ac4b9152a4fa0c7665629"
+  },
+  "cases": [
+    {
+      "id": "unscoped_hard",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [],
+      "strict_code": "AISP_I_R6_TOOLS_HARD"
+    },
+    {
+      "id": "two_events",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "tools": [
+              "text_formatter"
+            ]
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          },
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "tools": [
+              "table_reader"
+            ]
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "end_node",
+            "mode": "inline",
+            "dispatched_as": "inline"
+          }
+        ]
+      },
+      "trace_codes": [],
+      "strict_code": "AISP_I_R6_TOOLS_HARD"
+    },
+    {
+      "id": "legacy_mode",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "mode": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [],
+      "strict_code": "AISP_I_R6_TOOLS_HARD"
+    },
+    {
+      "id": "contract_events",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "contract_read"
+          },
+          {
+            "type": "contract_visible_to_model"
+          },
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [],
+      "strict_code": "AISP_I_R6_TOOLS_HARD"
+    },
+    {
+      "id": "wrong_id",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "another_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R1_SKILL_MISMATCH"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_SKILL_MISMATCH"
+    },
+    {
+      "id": "missing_read",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R1_CONTRACT_NOT_READ"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "read_conflict",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": false,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "contract_read"
+          },
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R1_CONFLICT"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "not_visible",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": false,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R3_HIDDEN"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "visibility_conflict",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": false,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "contract_visible_to_model"
+          },
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R3_CONFLICT"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "advisory",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "advisory",
+        "events": [
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_W_R6_ADVISORY"
+      ],
+      "strict_code": "AISP_E_R6_TOOLS_NOT_HARD"
+    },
+    {
+      "id": "attested_only",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_W_R6_TOOLS_ATTESTED_NOT_VERIFIED"
+      ],
+      "strict_code": "AISP_E_R6_TOOLS_NOT_HARD"
+    },
+    {
+      "id": "duplicate_scope",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "tools": [
+              "table_reader"
+            ]
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          },
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "tools": [
+              "table_reader"
+            ]
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "end_node",
+            "mode": "inline",
+            "dispatched_as": "inline"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_W_R6_TOOLS_ATTESTED_NOT_VERIFIED"
+      ],
+      "strict_code": "AISP_E_R6_TOOLS_NOT_HARD"
+    },
+    {
+      "id": "empty_scope",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "tools": []
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_W_R6_TOOLS_ATTESTED_NOT_VERIFIED"
+      ],
+      "strict_code": "AISP_E_R6_TOOLS_NOT_HARD"
+    },
+    {
+      "id": "separate_complete",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "tools": [
+              "table_reader"
+            ]
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          },
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "tools": [
+              "table_reader"
+            ]
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "end_node",
+            "mode": "inline",
+            "dispatched_as": "inline"
+          }
+        ]
+      },
+      "capabilities": {
+        "tool_capabilities_version": "1.0",
+        "provenance": {
+          "source": "local fixture"
+        },
+        "tools": {
+          "table_reader": {
+            "risk_level": "low",
+            "enforcement": "hard",
+            "capabilities": [
+              "sample"
+            ]
+          },
+          "text_formatter": {
+            "risk_level": "low",
+            "enforcement": "hard",
+            "capabilities": [
+              "sample"
+            ]
+          }
+        }
+      },
+      "trace_codes": [
+        "AISP_W_R6_TOOLS_ATTESTED_NOT_VERIFIED"
+      ],
+      "strict_code": "AISP_I_R6_TOOLS_HARD"
+    },
+    {
+      "id": "unprovenanced",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "capabilities": {
+        "tool_capabilities_version": "1.0",
+        "tools": {
+          "table_reader": {
+            "risk_level": "low",
+            "enforcement": "hard",
+            "capabilities": [
+              "sample"
+            ]
+          },
+          "text_formatter": {
+            "risk_level": "low",
+            "enforcement": "hard",
+            "capabilities": [
+              "sample"
+            ]
+          }
+        }
+      },
+      "trace_codes": [],
+      "strict_code": "AISP_E_R6_TOOLS_NOT_HARD"
+    },
+    {
+      "id": "missing_capability",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "capabilities": {
+        "tool_capabilities_version": "1.0",
+        "provenance": {
+          "source": "local fixture"
+        },
+        "tools": {
+          "table_reader": {
+            "risk_level": "low",
+            "enforcement": "hard",
+            "capabilities": [
+              "sample"
+            ]
+          }
+        }
+      },
+      "trace_codes": [],
+      "strict_code": "AISP_E_R6_TOOLS_NOT_HARD"
+    },
+    {
+      "id": "conflict_with_capabilities",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "tool_enforcement",
+            "enforcement": "advisory"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "capabilities": {
+        "tool_capabilities_version": "1.0",
+        "provenance": {
+          "source": "local fixture"
+        },
+        "tools": {
+          "table_reader": {
+            "risk_level": "low",
+            "enforcement": "hard",
+            "capabilities": [
+              "sample"
+            ]
+          },
+          "text_formatter": {
+            "risk_level": "low",
+            "enforcement": "hard",
+            "capabilities": [
+              "sample"
+            ]
+          }
+        }
+      },
+      "trace_codes": [
+        "AISP_E_R6_CONFLICT"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "conflicting_fields",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard",
+            "mode": "advisory"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R6_CONFLICT"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "no_dispatch",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R7_COLLAPSED_INLINE"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "collapse_then_dispatch",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "inline"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R7_COLLAPSED_INLINE"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "inline_mismatch",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "end_node",
+            "mode": "inline",
+            "dispatched_as": "agent"
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_R7_MODE_MISMATCH"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "confirmation_bypass",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": true,
+        "contract_visible_to_model": true,
+        "tool_enforcement": "hard",
+        "events": [
+          {
+            "type": "tool_enforcement",
+            "enforcement": "hard"
+          },
+          {
+            "type": "execute_mode_dispatch",
+            "node": "start",
+            "mode": "agent",
+            "dispatched_as": "agent"
+          },
+          {
+            "type": "sys_call",
+            "node": "start",
+            "step": "step1",
+            "call": "sys.io.confirm",
+            "bypassed": true
+          }
+        ]
+      },
+      "trace_codes": [
+        "AISP_E_SE7_CONFIRM_BYPASS"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    },
+    {
+      "id": "multiple_diagnostics",
+      "trace": {
+        "runtime": "fixture",
+        "skill_id": "trace_example_aisp",
+        "contract_read": false,
+        "contract_visible_to_model": false,
+        "tool_enforcement": "hard",
+        "events": []
+      },
+      "trace_codes": [
+        "AISP_E_R1_CONTRACT_NOT_READ",
+        "AISP_E_R3_HIDDEN",
+        "AISP_W_R6_TOOLS_ATTESTED_NOT_VERIFIED",
+        "AISP_E_R7_COLLAPSED_INLINE"
+      ],
+      "strict_code": "AISP_E_R6_TRACE_NOT_CONFORMANT"
+    }
+  ]
+}

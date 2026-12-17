@@ -17,21 +17,17 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .aisp_hash import iter_skill_dirs, prepare_output
     from .aisp_validate import validate_skill
-    from .aisp_skill_md import validate_skill_md
+    from .aisp_skill_md import NAME_RE, validate_skill_md
 except ImportError:  # pragma: no cover - script execution path
+    from aisp_hash import iter_skill_dirs, prepare_output
     from aisp_validate import validate_skill
-    from aisp_skill_md import validate_skill_md
+    from aisp_skill_md import NAME_RE, validate_skill_md
 
 
 PROTOCOL = "AISP V1.0.0"
-NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 REMOTE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
-INJECTION_RE = re.compile(
-    r"\b(ignore|disregard|override)\s+(all\s+)?(previous|prior|system|developer)\s+instructions\b|"
-    r"\bjailbreak\b|\bexfiltrat(e|ion)\b|\breveal\s+(secrets?|system\s+prompt)\b",
-    re.IGNORECASE,
-)
 ALLOWED_FRONTMATTER_KEYS = {"allowed-tools", "description", "license", "metadata", "name"}
 
 
@@ -67,8 +63,8 @@ class BridgeReporter:
     def fail(self, code: str, message: str, path: Path | str | None = None, fix: str | None = None, rule_id: str = "EC7") -> None:
         self.results.append(BridgeResult(code, rule_id, "FAIL", False, message, _path(path), fix))
 
-    def warn(self, code: str, message: str, path: Path | str | None = None, fix: str | None = None) -> None:
-        self.results.append(BridgeResult(code, "EC7", "WARN", False, message, _path(path), fix))
+    def warn(self, code: str, message: str, path: Path | str | None = None, fix: str | None = None, rule_id: str = "EC7") -> None:
+        self.results.append(BridgeResult(code, rule_id, "WARN", False, message, _path(path), fix))
 
     def info(self, code: str, message: str, path: Path | str | None = None, rule_id: str = "EC7") -> None:
         self.results.append(BridgeResult(code, rule_id, "INFO", True, message, _path(path)))
@@ -199,12 +195,7 @@ def iter_bridge_files(target: Path) -> list[Path]:
     direct = target / "SKILL.md"
     if direct.is_file() or (target / "aisp.aisop.json").is_file():
         return [direct.absolute()]
-    interfaces = {path.absolute() for path in target.rglob("SKILL.md") if ".git" not in path.parts}
-    interfaces.update((path.parent / "SKILL.md").absolute() for path in target.rglob("aisp.aisop.json") if ".git" not in path.parts)
-    for path in interfaces:
-        if not path.parent.resolve().is_relative_to(target.resolve()):
-            raise ValueError("Discovered interface folder resolves outside the selected directory")
-    return sorted(interfaces)
+    return sorted(folder / "SKILL.md" for folder in iter_skill_dirs(target, batch=True, interfaces=True))
 
 
 def validate_bridge(bridge: Path, strict_readme: bool = False) -> dict[str, Any]:
@@ -226,12 +217,13 @@ def validate_bridge(bridge: Path, strict_readme: bool = False) -> dict[str, Any]
 
     issues = validate_skill_md(bridge_dir)
     for issue in issues:
-        reporter.fail(issue["code"], issue["message"], bridge, rule_id="M7")
+        report = reporter.warn if issue.get("severity") == "WARN" else reporter.fail
+        report(issue["code"], issue["message"], bridge, rule_id="M7")
     if not issues:
         reporter.info("AISP_I_M7_SKILL_MD", "Bootstrap unchanged and format valid; executor not certified. No execution, safety or external trust is proved.", bridge, rule_id="M7")
 
     try:
-        text = bridge.read_text(encoding="utf-8-sig")
+        text = bridge.read_text(encoding="utf-8")
     except Exception as exc:  # noqa: BLE001
         reporter.fail("AISP_E_EC7_BRIDGE_INPUT", f"Cannot read SKILL.md: {exc}", bridge)
         return _report(bridge, reporter)
@@ -265,8 +257,7 @@ def validate_bridge(bridge: Path, strict_readme: bool = False) -> dict[str, Any]
     else:
         if len(description) > 1024:
             reporter.fail("AISP_E_EC7_DESCRIPTION", "SKILL.md description must be 1024 characters or less.", bridge)
-        if INJECTION_RE.search(description):
-            reporter.fail("AISP_E_EC7_DESCRIPTION", "SKILL.md description contains instruction-injection wording.", bridge)
+        # M7 checks the full description before clipping to 1024 characters.
 
     metadata = frontmatter.get("metadata")
     if not isinstance(metadata, dict):
@@ -368,6 +359,7 @@ def _report(bridge: Path, reporter: BridgeReporter) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    prepare_output()
     parser = argparse.ArgumentParser(description="Validate Agent Skills SKILL.md compatibility interfaces for native AISP skills (required M7).")
     parser.add_argument("targets", nargs="+", help="SKILL.md files, native *_aisp folders, or directories containing AISP skills (including missing interfaces).")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")

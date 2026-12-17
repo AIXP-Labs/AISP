@@ -97,3 +97,68 @@ class ProgramIntegrityTests(unittest.TestCase):
                                         capture_output=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
                 self.assertEqual(result.returncode, 0 if valid else 1)
                 self.assertEqual(json.loads(result.stdout)["valid"], valid)
+
+    def test_creator_citation_check_preserves_the_envelope_and_reports_exact_positions(self):
+        result = {
+            "status": "complete",
+            "citations": [{"id": "cΩ", "source": "local"}],
+            "findings": [{"claim": "A local claim", "citation_ids": ["cΩ"]}],
+            "conflicts": [{"topic": "a difference", "positions": [
+                {"claim": "A", "citation_ids": ["cΩ"]}, {"claim": "B", "citation_ids": ["cΩ"]}
+            ], "resolution": "unresolved"}],
+        }
+
+        def run(value, *flags):
+            return subprocess.run([sys.executable, "-B", str(HELPER), *flags],
+                                  input=json.dumps(value, ensure_ascii=False).encode("utf-8"), capture_output=True)
+
+        positive = run(result, "--check-citations")
+        self.assertEqual(positive.returncode, 0)
+        self.assertEqual(json.loads(positive.stdout), {"valid": True, "errors": [], "citation_issues": []})
+
+        # A valid envelope can still contain an uncheckable conflict.
+        sides = copy.deepcopy(result)
+        conflict = sides["conflicts"][0]
+        conflict["side_a"], conflict["side_b"] = conflict.pop("positions")
+        checked = run(sides, "--check-citations")
+        self.assertEqual(checked.returncode, 0)
+        self.assertEqual(json.loads(checked.stdout), {
+            "valid": True, "errors": [],
+            "citation_issues": [{"code": "invalid_conflict_positions", "path": "conflicts[0].positions"}],
+        })
+
+        result["citations"].append({"id": "cΩ", "source": "another local file"})
+        result["findings"].extend([{"claim": "not supported"}, {"claim": "unknown", "citation_ids": ["CΩ", False]}])
+        result["conflicts"][0]["positions"][1]["citation_ids"] = ["absent"]
+        bad = run(result, "--check-citations")
+        self.assertEqual(bad.returncode, 0)
+        report = json.loads(bad.stdout)
+        self.assertEqual([row["code"] for row in report["citation_issues"]], [
+            "duplicate_citation_id", "ambiguous_citation_id", "missing_citation_ids", "unknown_citation_id",
+            "invalid_citation_id", "ambiguous_citation_id", "unknown_citation_id",
+        ])
+        self.assertEqual(report["citation_issues"][-1]["path"], "conflicts[0].positions[1].citation_ids[0]")
+        self.assertEqual(json.loads(run(result).stdout), {"valid": True, "errors": []})
+        malformed = run({"status": "complete", "findings": None, "citations": []}, "--check-citations")
+        self.assertEqual(malformed.returncode, 1)
+        self.assertIsNone(json.loads(malformed.stdout)["citation_issues"])
+
+    def test_citation_fields_are_required_even_for_incomplete_research(self):
+        for key in ("id", "source"):
+            for bad in (None, "", 1):
+                citation = {"id": "c1", "source": "local"}
+                if bad is None:
+                    del citation[key]
+                else:
+                    citation[key] = bad
+                value = {"status": "incomplete", "findings": [], "citations": [citation]}
+                with self.subTest(key=key, bad=bad):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(HELPER), "--check-citations"],
+                        input=json.dumps(value).encode("utf-8"), capture_output=True,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    report = json.loads(result.stdout)
+                    self.assertFalse(report["valid"])
+                    self.assertIn("each citation must have non-empty string id and source", report["errors"])
+                    self.assertIsNone(report["citation_issues"])

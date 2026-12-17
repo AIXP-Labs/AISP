@@ -12,12 +12,18 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
+
+if __package__:
+    from . import _aisop_reference as ref
+else:
+    import _aisop_reference as ref
 
 REMOTE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
@@ -33,10 +39,48 @@ LEGACY_PACKAGE_HASH_FIELDS = (
     "resources",
 )
 PACKAGE_HASH_FIELDS = (*LEGACY_PACKAGE_HASH_FIELDS, "program_sha256")
+_SKIP_DIRS = {".git", ".version_history", ".evolution_snapshot"}
+
+
+def prepare_output() -> None:
+    """Configure command-line output only, leaving library users' streams alone."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 class ResourcePathError(ValueError):
     """Raised when a declared resource path is outside the package boundary."""
+
+
+def iter_skill_dirs(target: Path, *, batch: bool = False, interfaces: bool = False) -> list[Path]:
+    """Keep direct package checks available and prune history from recursive scans."""
+    root = target.resolve()
+    if batch and _SKIP_DIRS.intersection(root.parts):
+        return []
+    if target.is_file() and target.name == "aisp.aisop.json":
+        return [target.parent.resolve()]
+    if not target.is_dir():
+        return []
+    if (target / "aisp.aisop.json").is_file():
+        return [root]
+    if _SKIP_DIRS.intersection(root.parts):
+        return []
+
+    folders = set()
+    for directory, children, files in os.walk(target):
+        children[:] = [name for name in children if name not in _SKIP_DIRS]
+        folder = Path(directory)
+        if "aisp.aisop.json" not in files and not (interfaces and "SKILL.md" in files):
+            continue
+        if not interfaces and not folder.name.endswith("_aisp"):
+            continue
+        resolved = folder.resolve()
+        if not resolved.is_relative_to(root):
+            raise ValueError("Discovered skill folder resolves outside the selected directory")
+        if not _SKIP_DIRS.intersection(resolved.parts):
+            folders.add(folder.absolute() if interfaces else resolved)
+    return sorted(folders)
 
 
 def check_generated_target(path: Path) -> None:
@@ -73,7 +117,9 @@ def strict_json_loads(text: str) -> Any:
     def reject(value: str) -> None:
         raise ValueError(f"non-JSON numeric constant: {value}")
 
-    return json.loads(text, object_pairs_hook=unique, parse_constant=reject)
+    value = json.loads(text, object_pairs_hook=unique, parse_constant=reject)
+    ref._fresh_json_tree(value)
+    return value
 
 
 def load_skill(skill_path: Path) -> tuple[Path, list[Any]]:
@@ -192,6 +238,7 @@ def compute_manifest(skill_path: Path, source: str | None = None, commit: str | 
 
 
 def main(argv: list[str] | None = None) -> int:
+    prepare_output()
     parser = argparse.ArgumentParser(description="Compute AISP registry/provenance hashes.")
     parser.add_argument("skill", help="Skill folder or aisp.aisop.json path.")
     parser.add_argument("--source", help="Optional source repository or registry URL.")

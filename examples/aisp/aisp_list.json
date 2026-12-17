@@ -13,29 +13,41 @@
         "aisp-generator",
         "meta-skill"
       ],
+      "mode": "auto_or_manual",
       "when_to_use": [
         "create a new AISP skill",
         "convert a requirement, workflow, SOP, or prompt into an AISP skill",
         "evolve an existing AISP skill from research, execution evidence, tests, or human feedback"
       ],
-      "risk_level": "medium"
+      "when_not_to_use": [
+        "research only, with no skill produced",
+        "generating a non-AISP artifact (e.g. a plain SKILL.md with no AISOP body)",
+        "no user request provided"
+      ],
+      "risk_level": "high"
     },
     {
       "id": "stock_analysis_aisp",
       "name": "Stock Analysis",
-      "summary": "Analyze a stock's recent fundamentals and produce a written, not-advice analysis report.",
+      "summary": "Explain the eight fictional EXMP closing prices in the bundled CSV.",
       "path": "aisp/stock_analysis_aisp/aisp.aisop.json",
       "category": "finance",
       "tags": [
         "stocks",
         "analysis",
-        "fundamentals",
+        "sample-data",
         "report"
       ],
+      "mode": "auto_or_manual",
       "when_to_use": [
-        "analyze a stock or ticker",
-        "summarize a company's recent fundamentals",
-        "produce a written stock analysis report"
+        "analyze the EXMP sample ticker",
+        "explain sample moving averages and volatility",
+        "demonstrate a stock analysis report with fictional prices"
+      ],
+      "when_not_to_use": [
+        "executing trades or recommending investments",
+        "real quotes, forecasts or company fundamentals",
+        "no ticker provided"
       ],
       "risk_level": "medium"
     },
@@ -51,10 +63,15 @@
         "divination",
         "hexagram"
       ],
+      "mode": "auto_or_manual",
       "when_to_use": [
         "cast an I Ching reading",
         "interpret a hexagram",
         "yijing divination for a question"
+      ],
+      "when_not_to_use": [
+        "medical, legal, or financial decisions needing a professional",
+        "no question provided"
       ],
       "risk_level": "low"
     }

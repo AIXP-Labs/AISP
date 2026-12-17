@@ -1,6 +1,6 @@
 ---
 name: "stock-analysis"
-description: "AISP-backed bridge for Analyze a stock's recent fundamentals and produce a written, not-advice analysis report. Use when analyze a stock or ticker; summarize a company's recent fundamentals. Do not use when placing or executing trades; personalized investment advice requiring a licensed advisor."
+description: "Compute sample indicators for June 1–10, 2026. No live quotes, company fundamentals, trades or personalized recommendations. Use when analyze the EXMP sample ticker; explain sample moving averages and volatility. Do not use when executing trades or recommending investments; real quotes, forecasts or company fundamentals."
 license: "Apache-2.0"
 metadata:
   generated_from_aisp: "true"
@@ -33,11 +33,11 @@ metadata:
         "executor": "soulrun",
         "executor_version": "soulrun --version",
         "executor_command": "soulrun --aisp \"<the folder of this SKILL.md>\" --soulrun-cache-dir \"<your working folder>/.soulrun_cache\" --user-message-file \"<a file holding the user message>\" --host-tool \"agent=<true if you can start a sub-agent, otherwise false>\"",
-        "executor_install": "python -m pip install --upgrade \"soulrun>=1.0.1\"",
+        "executor_install": "python -m pip install --upgrade \"soulrun>=1.0.4\"",
         "executor_help": "soulrun",
         "executor_version_policy": {
-          "requirement": ">=1.0.1",
-          "source": "latest_stable"
+          "requirement": ">=1.0.4",
+          "source": "explicit"
         }
       },
       "system_prompt": "For help, run {executor_help}."
@@ -69,14 +69,14 @@ metadata:
             "enforced_by": "aisop.main"
           },
           {
-            "rule": "Install, upgrade or downgrade the executor only after the user agrees.",
+            "rule": "Show the verified installation plan before asking. Apply only the plan the user approves.",
             "enforced_by": "ask.step1:sys.io.confirm"
           }
         ],
         "risk_level": "medium"
       },
       "aisop": {
-        "main": "graph TD\n    check{Check the executor package version} -->|satisfied| run[Run this skill with the executor]\n    check -->|mismatch| prepare_install[Verify the requested installation target]\n    check -.-> probe_error{Classify the failed probe}\n    probe_error -->|missing| prepare_install\n    probe_error -->|unusable| unavailable[Tell the user this request cannot run]\n    prepare_install --> ask{Ask the user to install the required executor}\n    ask -->|install| install[Install and verify the executor]\n    ask -->|do_not_install| unavailable\n    install --> run\n    install -.-> unavailable\n    run --> end_node((End))\n    unavailable --> end_node"
+        "main": "graph TD\n    check{Check the executor package version} -->|satisfied| run[Run this skill with the executor]\n    check -->|mismatch| prepare_install[Verify the requested installation target]\n    check -.-> probe_error{Classify the failed probe}\n    probe_error -->|missing| prepare_install\n    probe_error -->|unusable| unavailable[Tell the user this request cannot run]\n    prepare_install --> ask{Ask the user to install the required executor}\n    ask -->|install| install[Install and verify the executor]\n    ask -->|do_not_install| unavailable\n    ask -.-> unavailable\n    install --> run\n    install -.-> unavailable\n    run --> end_node((End))\n    unavailable --> end_node"
       },
       "functions": {
         "check": {
@@ -92,16 +92,25 @@ metadata:
           "execute_mode": "inline"
         },
         "ask": {
-          "step1": "sys.io.confirm('This skill requires {executor} with the frozen executor_version_policy. State the installed version or absence, required constraint, actual target version policy, environment and any upgrade/downgrade. Install it using {executor_install}?', options=['install', 'do_not_install']) -> choice",
+          "step1": "sys.io.confirm('Apply the executor installation plan shown above?', options=['install', 'do_not_install']) -> choice",
           "step2": "Return choice as the branch label",
+          "on_error": {
+            "confirm_rejected": "unavailable",
+            "confirm_timeout": "unavailable",
+            "default": "unavailable"
+          },
           "constraints": [
             "Wait for the user's answer, even if that ends this turn; never choose for the user."
           ],
           "execute_mode": "inline"
         },
         "install": {
-          "step1": "sys.run('{executor_install}') -> install_log",
-          "step2": "sys.run('{executor_version}') -> installed",
+          "constraints": [
+            "End this attempt if the approved plan cannot be guaranteed. Any later attempt requires a new verified plan and fresh consent."
+          ],
+          "step1": "sys.assert('The exact command, environment and concrete release still match the plan shown to and approved by the user; otherwise stop without installing')",
+          "step2": "sys.run('{executor_install}') -> install_log",
+          "step3": "sys.run('{executor_version}') -> installed",
           "on_error": {
             "command_error": "unavailable",
             "command_timeout": "unavailable",
@@ -109,7 +118,7 @@ metadata:
             "default": "unavailable"
           },
           "execute_mode": "inline",
-          "step3": "sys.assert('After installation, reparse the configured executor package version and verify executor_version_policy.requirement using numeric components; == requires equality, >= requires at least the bound. Unparseable, failed or mismatching rechecks stop without execution, retries or fallback')"
+          "step4": "sys.assert('After installation, verify that the configured executor package version is exactly the approved release and satisfies executor_version_policy.requirement. Unparseable, failed or mismatching rechecks stop without execution, retries or fallback')"
         },
         "run": {
           "step1": "sys.run('{executor_command}') -> printed",
@@ -121,7 +130,8 @@ metadata:
           ]
         },
         "unavailable": {
-          "step1": "sys.io.notify('This request was not run because the required executor is missing, unusable, unverified or incompatible, or installation was declined or failed. Explain the actual reason and the declared version requirement; do not claim execution. The configured installation command is {executor_install}.')",
+          "step1": "sys.io.notify('This request was not run.')",
+          "step2": "Explain what prevented the run, including a declined or timed-out confirmation if that was the reason. State the executor version requirement when relevant.",
           "constraints": [
             "Do not execute aisp.aisop.json or carry out this skill's steps yourself.",
             "Do not answer the request yourself, not even partly: give no substitute result, analysis or advice. You may only offer other help and wait for the user to choose.",
@@ -138,8 +148,9 @@ metadata:
           "execute_mode": "inline"
         },
         "prepare_install": {
-          "step1": "For >=, the installation target is the latest stable executor release satisfying the frozen lower bound. For ==, the target is exactly the declared release, even if the installed version is newer. Identify the current version, target, environment and any downgrade; use the configured executor_install command, not an invented alternative.",
-          "step2": "sys.assert('The configured installation command targets the requested release: latest stable satisfying >=, or exactly the version after ==; an unpinned latest command is not an exact-version installation. If its target cannot be established, stop instead of executing or silently rewriting it')",
+          "step1": "Resolve the concrete installation target in the intended environment. For >=, it is the latest stable executor release satisfying the frozen lower bound. For ==, it is exactly the declared release, even if the installed version is newer. Use the configured executor_install command.",
+          "step2": "sys.assert('The installation command can apply only the intended concrete executor release in this environment and matches the frozen version policy; stop if this cannot be established')",
+          "step3": "Immediately before asking for consent, show the user the executor, the verified installed version or confirmed absence, the frozen requirement and concrete target version, the destination environment, whether this is an install, upgrade or downgrade, and the exact command that would run.",
           "on_error": {
             "assertion_error": "unavailable",
             "default": "unavailable"
@@ -152,4 +163,4 @@ metadata:
 ]
 ```
 
-Align Axiom 0: Human Sovereignty and Wellbeing. AISP - AI Skill Protocol V1.0.0. www.aisp.dev
+Align Axiom 0: Human Sovereignty and Wellbeing. Version: AISP V1.0.0. www.aisp.dev

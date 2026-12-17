@@ -10,7 +10,7 @@ AISP separates the execution language, skill package and runtime responsibilitie
 
 The language a skill is written in — AISP's only base.
 
-- **Responsibility**: Defines the underlying `.aisop.json` language specification, Mermaid/JSON flow control, the `sys.*` system-call family, and the System/User execution model. A skill body (`aisp.aisop.json`) is structurally a legal AISOP V1.0.0 program.
+- **Responsibility**: Defines the `.aisop.json` language, flow control, `sys.*` calls and two-message structure. Check the AISP entry on the original file. Apply AISOP V1.0.0 standalone validation on a separate copy under AISP §4.3.
 - **Philosophy**: Neutral, static, foundational. Unconcerned with packaging or distribution.
 - **License**: Apache 2.0 — unified across the AIXP protocol family.
 
@@ -19,14 +19,14 @@ The language a skill is written in — AISP's only base.
 The source of skill packaging, discovery, invocation, and red-line binding — this repository.
 
 - **Responsibility**: Maintains the `AISP_Protocol.md` skill-package specification, the `AISP_Standard.*.aisop.json` conformance rules, the `aisp_contract` schema, the folder-per-skill / `_aisp` layout, the discovery contract (`aisp_list.py` / `aisp_list.json`), and the `enforced_by → sys.*` red-line binding.
-- **Philosophy**: Binding references are machine-checkable. Hard guarantees require actual runtime enforcement of `sys.*`, topology or restricted-tool mechanisms; static declarations are not execution proof. Trust is never self-declared.
+- **Enforcement**. M4 checks references. An `aisop.main` binding guides the model and establishes only that the graph exists. R1 forbids skipping required nodes and confirmations. Protect users by binding a rule to the specific `sys.io.confirm` or `sys.assert` step that checks it. Verify actual execution (R2) and any claimed tool restrictions (R6) independently. Trust is never self-declared.
 - **License**: Apache 2.0 — providing patent protection for the skill-package layer.
 
 ### 3. The Executor Layer (`soulrun.dev`, SoulRun by Default)
 
 The reference executor; any implementation meeting AISP/AISOP runtime requirements is allowed. Hosts must delegate execution to an available executor, never bypass it to run or continue the business program themselves. Installation consent before an executor exists depends on the host; launch strings and a valid frozen version policy do not certify a runtime. The same version condition governs direct execution and the post-install recheck, without a runtime latest lookup.
 
-- **Responsibility**: Discovers skills, reads `user.content.aisp_contract`, runs `RUN aisop.main`, enforces each `non_negotiable.enforced_by` mechanism, gates resources, and never bypasses `sys.io.confirm`.
+- **Responsibility**: Recognize the AISP entry, deliver the full business contract to every model context performing a node, run the graph, enforce its bound mechanisms, check resources and approvals, and report termination and delivery under R1–R8.
 - **Philosophy**: Secure, performant, sandboxed.
 - **License**: Apache 2.0 — providing patent protection for the runtime layer.
 
@@ -40,19 +40,11 @@ Any protocol change request that is determined to compromise, dilute, or bypass 
 
 ## Versioning
 
-Changes to the AISP protocol follow strict Semantic Versioning (SemVer):
-
-- **Major**: Breaking changes to the skill-package format, the `aisp_contract` schema (`profile` major version), or the conformance rules
-- **Minor**: Backward-compatible additions (new contract fields, new conformance rules, new resource kinds)
-- **Patch**: Bug fixes, documentation corrections, non-normative clarifications
-
-The current protocol version is **V1.0.0**. The `aisp_contract.profile` is detected by its `aisp.skill.` prefix; only a `profile` major change (`v1` → `v2`) is considered incompatible. The Axiom 0 immutability constraint supersedes all versioning rules.
-
-The current internal V1.0.0 candidate intentionally keeps that version marker while tightening M7 and executor-only execution. This is not a claim of equivalent old/new conformance: CHANGELOG records rejected old interfaces, regeneration and actual tool digests. The local native Creator's M7 migration is present. Publication still requires accepted evidence for the intended hosts and distribution targets, review of known limitations, and explicit authorization; local tool success alone cannot grant it.
+The protocol version is **V1.0.0**. It accepts exactly `aisp.skill.v1`. Corrections and tightened rules are published as dated revisions of V1.0.0. The [CHANGELOG](CHANGELOG.md) describes the changes required for earlier packages. Only an incompatible contract format gets a new `profile`. A skill has its own version, independent of its contract profile and the protocol version. Axiom 0 immutability takes precedence over all versioning rules.
 
 ## Protocol Steering
 
-The AISP protocol is maintained by the AISP Protocol Organization across the layered chain:
+The following domains describe the division of responsibilities. This decision process applies only to AISP.
 
 | Domain | Role | Scope |
 |--------|------|-------|
@@ -62,11 +54,12 @@ The AISP protocol is maintained by the AISP Protocol Organization across the lay
 
 ### Decision Process
 
-1. **Proposals**: Submit specification change requests via GitHub Issues with the `spec-change` label
-2. **Discussion**: Open discussion period (minimum 14 days for normative changes)
-3. **Review**: Maintainers review for Axiom 0 compliance, technical soundness, and backward compatibility
-4. **Consensus**: Changes require consensus among relevant domain stewards
-5. **Documentation**: All normative changes must include updated specification text and an Architecture Decision Record (ADR)
+At this early stage, the AIXP Labs core maintainers decide normative changes to AISP. No discussion period is required.
+
+1. Anyone may propose a specification change through GitHub Issues. Maintainers apply the `spec-change` label. Maintainers may also initiate a revision directly.
+2. Maintainers review Axiom 0 compliance, technical soundness and the effect on earlier packages.
+3. Maintainers decide the change, its version and whether and when to release it.
+4. Every normative change updates the specification, the [CHANGELOG](CHANGELOG.md) and an Architecture Decision Record (ADR).
 
 ## Communication
 

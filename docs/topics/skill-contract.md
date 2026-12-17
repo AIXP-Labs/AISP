@@ -3,7 +3,7 @@
 > AISP Protocol — Conceptual Guide
 > Classification: Contract Schema
 
-The skill contract is the single most important design decision in AISP. It is `user.content.aisp_contract` — a **real JSON object**, located in the **user message**, carrying the lean metadata a consumer needs before and during execution. This document explains its shape, why it lives where it does, and each of its fields.
+Read `user.content.aisp_contract` to decide when a skill applies, which operations its rules protect and which packaged files it uses. The contract is a JSON object in the user message. The execution graph and functions live alongside it.
 
 ---
 
@@ -13,18 +13,18 @@ Earlier drafts experimented with stuffing the contract into `system_prompt` as a
 
 | Property | JSON-in-string (rejected) | **Real object (AISP)** |
 |----------|---------------------------|------------------------|
-| Escaping | Required | None |
+| Escaping | A second layer for the nested JSON string | Ordinary JSON escaping only |
 | Parsing | String → parse → object | Direct object access |
 | Dual forms | string / object ambiguity | One form only |
 | Discovery script | Must parse strings | Reads the object directly |
 
-`aisp_contract` is an **AISP-owned field**. AISOP applies open-world validation and tolerates unknown keys on `user.content`, so an AISOP runtime ignores it while an AISP-aware runtime reads it — no change to AISOP Core is required.
+`aisp_contract` belongs to the AISP package. Use the exact AISP sentence and `aisp.skill.v1` profile. Only the language check substitutes `RUN aisop.main` in a copy (§4.3). Invalid AISP input must never fall back to ordinary AISOP execution.
 
 ---
 
 ## Why the User Message
 
-The contract lives in the **user message** because that is the model's live content this turn. The model reads it directly — exactly as an Agent Skills `SKILL.md` is loaded into context — without depending on a separate runtime "render" step.
+The executor must deliver the original entry and complete business contract to every working model context, including sub-agents, before its first step. Verify that any supplied reference has been read. Keep the contract available through the final answer (R3).
 
 The `instruction` field, also in the user message, names the contract for obedience with a strong directive:
 
@@ -32,7 +32,7 @@ The `instruction` field, also in the user message, names the contract for obedie
 "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main"
 ```
 
-> Placing the contract in the user message exposes it directly in the model's context; this is not proof of understanding or compliance. Program identity (`id` / `name` / `version` / `license` / `summary` / `description`) stays in `system.content` and is **not** duplicated in the contract.
+> Delivery and model understanding are distinct. Program identity (`id` / `name` / `version` / `license` / `summary` / `description`) stays in `system.content` and is **not** duplicated in the contract.
 
 ---
 
@@ -53,7 +53,7 @@ The `instruction` field, also in the user message, names the contract for obedie
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `profile` | MUST | `aisp.skill.v1` — detected by the `aisp.skill.` prefix |
+| `profile` | MUST | Exactly `aisp.skill.v1` |
 | `invocation` | MUST | Triggering (before execution) |
 | `non_negotiable` | MUST | Red lines + `enforced_by` binding |
 | `discovery` | SHOULD | `category` / `tags` for registry / routing |
@@ -64,7 +64,7 @@ The `instruction` field, also in the user message, names the contract for obedie
 
 ## profile
 
-`profile` identifies the contract schema. A runtime detects an AISP skill by the `aisp.skill.` **prefix**. Only a major change (`v1` → `v2`) is considered incompatible. The field name is fixed as `aisp_contract` — not `aisp_skill_contract` ("skill" is redundant; AISP already contains it), and not a bare `skill_contract` (which lacks a namespace).
+`profile` identifies the contract schema. Its value must be exactly `aisp.skill.v1`. The field name for the contract is `aisp_contract`.
 
 ---
 
@@ -78,18 +78,22 @@ Triggering happens **before** execution ("should this skill start at all?"), whi
 | `when_to_use` | MUST | Trigger conditions (structured, routable) |
 | `when_not_to_use` | MUST | Disabling boundary; **wins over `when_to_use` on conflict** |
 
-`when_to_use` should not be too broad. On conflict, `when_not_to_use` wins; if uncertain, the runtime asks the user.
+Both condition lists must be non-empty arrays of strings. Check the full lists before starting. A matching exclusion wins even for a named request. Ask the user if the match is uncertain. Selecting a skill does not authorize its business actions.
+
+Omitting `mode` selects `auto_or_manual`. With `auto_preferred`, the host gives the skill a preference among matches and retains the choice. `manual_only` requires a request by name. Keep `internal_only` entries out of external views and automatic discovery. Start them only by name within the author's verified internal context.
 
 ---
 
 ## non_negotiable
 
-A red line pairs a natural-language declaration (`rule`) with an enforcement reference (`enforced_by`). M4 machine-checks the reference's existence and mechanism prefix; the runtime must separately enforce the intended condition.
+`non_negotiable` must contain at least one entry. A red line pairs a non-empty natural-language declaration (`rule`) with an enforcement reference (`enforced_by`). A step binding requires a reachable, complete `sys.assert` or `sys.io.confirm` call matching the named mechanism. A bound assertion needs a quoted AISOP expression containing a variable reference. Partial graph analysis leaves reachability unverified. A path that exists need not be taken.
 
 ```json
-"non_negotiable": [
-  { "rule": "Do not interpret without a cast hexagram.", "enforced_by": "interpret.step1:sys.assert" }
-]
+{
+  "non_negotiable": [
+    { "rule": "Do not interpret without a cast hexagram.", "enforced_by": "interpret.step1:sys.assert" }
+  ]
+}
 ```
 
 The `enforced_by` grammar and the soft/hard distinction are covered in depth in [enforced_by & sys.*](enforced-by-and-sys.md). The declarative field is named `non_negotiable`, **not** `assert` — because `assert` is already `sys.assert`, a deterministic hard check (the opposite semantics).
@@ -100,8 +104,8 @@ The `enforced_by` grammar and the soft/hard distinction are covered in depth in 
 
 | Sub-field | Description |
 |-----------|-------------|
-| `category` | Top-level category (registry / routing) |
-| `tags` | Tag array (registry search) |
+| `category` | String naming a top-level category for routing |
+| `tags` | Array of strings for registry search |
 
 Used by `aisp_list.json`, the registry, and routing; MAY be omitted when there is no registry.
 
@@ -109,14 +113,14 @@ Used by `aisp_list.json`, the registry, and routing; MAY be omitted when there i
 
 ## risk_level
 
-A single grade for trust / registry; fine-grained governance comes from `sys.*` + `tools`.
+Choose the grade that describes the skill's actions (§12). A risk label informs routing and review. Use runtime controls to enforce permissions and confirmations.
 
 | Value | Meaning |
 |-------|---------|
-| `low` | Read-only / analysis |
-| `medium` | Writes locally |
-| `high` | Delete / deploy / exfiltrate |
-| `critical` | Mandatory human review or no autonomy |
+| `low` | Read-only analysis or generation |
+| `medium` | Local writes, local scripts or non-destructive changes |
+| `high` | Deletion, deployment, external transmission, credentials or production impact |
+| `critical` | Legal, medical, financial or physical-safety matters, or irreversible high-impact actions. Require human review or disable autonomous execution. |
 
 ---
 
@@ -132,7 +136,8 @@ A single grade for trust / registry; fine-grained governance comes from `sys.*` 
 | `mode` | MUST | **Controlled enum**: `read_only` / `execute_only` / `read_and_execute` |
 | `when` | MAY | When to load |
 | `scope` | MAY | `skill` (default) / `shared` |
-| `requires_tools` | MAY | Tools a script needs (least authority) |
+| `sha256` | MAY | SHA-256 of the original file bytes, as 64 hexadecimal digits |
+| `requires_tools` | MAY | Array of tool names a script needs. The declaration grants no authority. |
 
 > Note the asymmetry: `kind` is open, `mode` is a closed enum (the security gate). See [Resources](resources.md).
 
@@ -154,6 +159,8 @@ The contract holds only triggering, red-line binding, discovery, risk, and the r
 ---
 
 ## Full Example
+
+This is the contract from `examples/aisp/yijing_aisp/aisp.aisop.json`. Its third trigger shows why a host must read past the first two conditions that fit in the generated description.
 
 ```json
 {
@@ -177,7 +184,7 @@ The contract holds only triggering, red-line binding, discovery, risk, and the r
 }
 ```
 
-Every `enforced_by` above points to a mechanism that actually exists in the skill: `aisop.main` (a required path), `interpret.step1:sys.assert` (already-cast check), and `interpret.step4:sys.assert` (disclaimer check) — satisfying M4.
+Here `aisop.main` guides the model. M4 checks only that the graph exists for this binding. The two step references identify checks for a non-null hexagram and the exact disclaimer. Review the values checked and verify that the executor ran each check when reached.
 
 ---
 

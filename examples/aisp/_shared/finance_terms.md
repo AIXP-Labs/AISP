@@ -1,9 +1,6 @@
-# Finance Terms (shared resource)
+# Finance terms for shared-resource examples
 
-A cross-skill `_shared/` resource. It is referenced by `stock_analysis_aisp` with
-`scope: "shared"`, so its `path` (`finance_terms.md`) resolves relative to
-`aisp/_shared/`, not the skill folder. `_shared/` carries **no** `_aisp` suffix, so
-the discovery glob `aisp/*_aisp/aisp.aisop.json` naturally skips it (EC3).
+A catalog may share this glossary between skills. Stock Analysis ships its own copy for standalone use.
 
 | Term | Plain definition |
 |------|------------------|

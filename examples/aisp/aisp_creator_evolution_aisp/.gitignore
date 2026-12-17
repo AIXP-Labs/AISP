@@ -1,12 +1,133 @@
-# Python cache patterns reduce accidental addition of untracked artifacts.
-# Imports and explicit compilation can create cache files. Ignore rules do not
-# remove tracked files or filter copied/distribution archives; inspect actual
-# package contents before sharing.
-__pycache__/
-**/__pycache__/
-*.pyc
-*.pyo
+# Keep this file identical in the repository and the standalone Creator.
+# Ignore rules only affect untracked files. Review staged data and archives separately.
+# Letter pairs such as [aA] also match mixed case on case-sensitive filesystems.
 
-# Local evolution/cache artifacts are not part of the distributable AISP skill.
-.evolution_snapshot/
-.version_history/
+# Local editors and OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+
+# Python, test output, packages and the generated documentation site
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+build/
+dist/
+*.egg-info/
+site/
+aisp-build-*/
+__[pP][yY][cC][aA][cC][hH][eE]__/
+*.[pP][yY][cC]
+*.[pP][yY][oO]
+*.[pP][yY][dD]
+.[vV][eE][nN][vV]/
+[vV][eE][nN][vV]/
+[eE][nN][vV]/
+
+# Interrupted AISP document, manifest and private replay writes
+.README.md.*.tmp
+.SKILL.md.*.tmp
+.manifest.json.*.tmp
+.*.manifest.json.*.tmp
+.replay-*/
+
+# Private files and run data
+# .soulrun_cache, .execution_cache, .evolution_snapshot, .version_history, aisp-demo-run
+.[sS][oO][uU][lL][rR][uU][nN]_[cC][aA][cC][hH][eE]/
+.[eE][xX][eE][cC][uU][tT][iI][oO][nN]_[cC][aA][cC][hH][eE]/
+.[eE][vV][oO][lL][uU][tT][iI][oO][nN]_[sS][nN][aA][pP][sS][hH][oO][tT]/
+.[vV][eE][rR][sS][iI][oO][nN]_[hH][iI][sS][tT][oO][rR][yY]/
+[aA][iI][sS][pP]-[dD][eE][mM][oO]-[rR][uU][nN]/
+
+# Environment files, including .envrc.local
+.[eE][nN][vV]
+.[eE][nN][vV].*
+?*.[eE][nN][vV]
+.[eE][nN][vV][rR][cC]
+.[eE][nN][vV][rR][cC].[lL][oO][cC][aA][lL]
+# Only the reviewed .env.example file is public. The release check verifies
+# exact spelling and content even when Git folds case. Keep directories private.
+!.env.example
+.env.example/
+
+# Registry credentials, package-manager configuration and local account stores
+.[pP][yY][pP][iI][rR][cC]
+.[nN][pP][mM][rR][cC]
+.[nN][eE][tT][rR][cC]
+_[nN][eE][tT][rR][cC]
+.[gG][iI][tT]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]
+.[pP][gG][pP][aA][sS][sS]
+.[mM][yY].[cC][nN][fF]
+[pP][iI][pP].[cC][oO][nN][fF]
+[pP][iI][pP].[iI][nN][iI]
+
+# credentials, secrets and settings.local.json
+.[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN]
+[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN]
+[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[yY][aA][mM][lL]
+[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[yY][mM][lL]
+[sS][eE][cC][rR][eE][tT][sS].[jJ][sS][oO][nN]
+[sS][eE][cC][rR][eE][tT][sS].[yY][aA][mM][lL]
+[sS][eE][cC][rR][eE][tT][sS].[yY][mM][lL]
+[sS][eE][cC][rR][eE][tT][sS].[tT][oO][mM][lL]
+[sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN]
+.[sS][eE][cC][rR][eE][tT][sS]/
+.[sS][sS][hH]/
+.[aA][wW][sS]/
+.[gG][nN][uU][pP][gG]/
+.[kK][uU][bB][eE]/
+.[dD][oO][cC][kK][eE][rR]/
+
+# .codex/ auth.json, history.jsonl, sessions, archived_sessions, shell_snapshots and SQLite state
+# Shared skills and checked-in configuration remain visible.
+**/.[cC][oO][dD][eE][xX]/[aA][uU][tT][hH].[jJ][sS][oO][nN]
+**/.[cC][oO][dD][eE][xX]/[hH][iI][sS][tT][oO][rR][yY].[jJ][sS][oO][nN][lL]
+**/.[cC][oO][dD][eE][xX]/[sS][eE][sS][sS][iI][oO][nN][sS]/
+**/.[cC][oO][dD][eE][xX]/[aA][rR][cC][hH][iI][vV][eE][dD]_[sS][eE][sS][sS][iI][oO][nN][sS]/
+**/.[cC][oO][dD][eE][xX]/[sS][hH][eE][lL][lL]_[sS][nN][aA][pP][sS][hH][oO][tT][sS]/
+**/.[cC][oO][dD][eE][xX]/*.[sS][qQ][lL][iI][tT][eE]
+**/.[cC][oO][dD][eE][xX]/*.[sS][qQ][lL][iI][tT][eE]-*
+
+# .claude.json and .claude/ history.jsonl, projects, file-history, shell-snapshots, session-env and debug
+.[cC][lL][aA][uU][dD][eE].[jJ][sS][oO][nN]
+**/.[cC][lL][aA][uU][dD][eE]/[hH][iI][sS][tT][oO][rR][yY].[jJ][sS][oO][nN][lL]
+**/.[cC][lL][aA][uU][dD][eE]/[pP][rR][oO][jJ][eE][cC][tT][sS]/
+**/.[cC][lL][aA][uU][dD][eE]/[fF][iI][lL][eE]-[hH][iI][sS][tT][oO][rR][yY]/
+**/.[cC][lL][aA][uU][dD][eE]/[sS][hH][eE][lL][lL]-[sS][nN][aA][pP][sS][hH][oO][tT][sS]/
+**/.[cC][lL][aA][uU][dD][eE]/[sS][eE][sS][sS][iI][oO][nN]-[eE][nN][vV]/
+**/.[cC][lL][aA][uU][dD][eE]/[dD][eE][bB][uU][gG]/
+
+# Private keys, key stores and captures. Keep public certificates and *.pub visible.
+*.[kK][eE][yY]
+*.[pP][pP][kK]
+*.[pP]12
+*.[pP][fF][xX]
+*.[jJ][kK][sS]
+*.[kK][eE][yY][sS][tT][oO][rR][eE]
+*.[kK][dD][bB][xX]
+*.[hH][aA][rR]
+[pP][rR][iI][vV][aA][tT][eE].[pP][eE][mM]
+*.[pP][rR][iI][vV][aA][tT][eE].[pP][eE][mM]
+[iI][dD]_[rR][sS][aA]
+[iI][dD]_[dD][sS][aA]
+[iI][dD]_[eE][cC][dD][sS][aA]
+[iI][dD]_[eE][cC][dD][sS][aA]_[sS][kK]
+[iI][dD]_[eE][dD]25519
+[iI][dD]_[eE][dD]25519_[sS][kK]
+
+# Rotated logs can contain arbitrary suffixes. Treat *.log.* conservatively.
+# Include backups and editor swap files.
+*.[lL][oO][gG]
+*.[lL][oO][gG].*
+*.[bB][aA][kK]
+*.[oO][rR][iI][gG]
+*.[sS][wW][pP]
+*.[sS][wW][oO]
+*~

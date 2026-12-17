@@ -1,0 +1,206 @@
+[
+  {
+    "role": "system",
+    "content": {
+      "protocol": "AISP V1.0.0",
+      "axiom_0": "Human_Sovereignty_and_Wellbeing",
+      "id": "meeting_minutes_aisp",
+      "name": "Meeting minutes",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "summary": "Turn pasted meeting notes into minutes and save them after approval.",
+      "flow_format": "jsonflow",
+      "loading_mode": "node",
+      "tools": ["filesystem"],
+      "params": {},
+      "system_prompt": ""
+    }
+  },
+  {
+    "role": "user",
+    "content": {
+      "instruction": "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main",
+      "user_input": "{user_input}",
+      "aisp_contract": {
+        "profile": "aisp.skill.v1",
+        "invocation": {
+          "mode": "auto_or_manual",
+          "when_to_use": ["the user pastes meeting notes and requests minutes with a save decision after preview"],
+          "when_not_to_use": ["the request contains no meeting notes", "the user wants a preview only or forbids saving"]
+        },
+        "non_negotiable": [
+          {
+            "rule": "Ask only for a requested, permitted save whose effects and limits were clearly shown and can be honored.",
+            "enforced_by": "preflight.step1:sys.assert"
+          },
+          {
+            "rule": "Offer creation for an absent target or permitted replacement for an existing one.",
+            "enforced_by": "preflight.step2:sys.assert"
+          },
+          {
+            "rule": "When overwrite is forbidden, require guaranteed exclusive creation before asking.",
+            "enforced_by": "preflight.step3:sys.assert"
+          },
+          {
+            "rule": "Ask only if the write argument matches the current display and fresh evidence permits that save.",
+            "enforced_by": "approve.step1:sys.assert"
+          },
+          {
+            "rule": "Ask for the user's explicit approval before saving.",
+            "enforced_by": "approve.step2:sys.io.confirm"
+          },
+          {
+            "rule": "Save only if the original file state is unchanged.",
+            "enforced_by": "save.step1:sys.assert"
+          },
+          {
+            "rule": "Require the same text and target, current unused approval for this review, no withdrawal and permission to write once.",
+            "enforced_by": "save.step2:sys.assert"
+          },
+          {
+            "rule": "Read back only after a confirmed write.",
+            "enforced_by": "readback.step1:sys.assert"
+          },
+          {
+            "rule": "Report a match only for the complete text from this write to this target.",
+            "enforced_by": "verify.step1:sys.assert"
+          },
+          {
+            "rule": "Require the same evidence to report a mismatch.",
+            "enforced_by": "difference.step1:sys.assert"
+          }
+        ],
+        "discovery": {"category": "writing", "tags": ["meeting", "minutes"]},
+        "risk_level": "medium",
+        "resources": []
+      },
+      "aisop": {
+        "main": {
+          "draft": {"next": ["present"]},
+          "present": {"next": ["preflight"]},
+          "preflight": {"next": ["refresh"]},
+          "refresh": {"next": ["approve"]},
+          "approve": {"next": ["save"]},
+          "save": {"next": ["readback"]},
+          "readback": {"next": ["inspect_retained"]},
+          "inspect_retained": {"next": ["verify"]},
+          "verify": {"next": ["done"]},
+          "difference": {"next": ["done"]},
+          "unverified": {"next": ["done"]},
+          "write_problem": {"next": ["done"]},
+          "not_saved": {"next": ["done"]},
+          "done": {}
+        }
+      },
+      "functions": {
+        "draft": {
+          "step1": "If no meeting notes were supplied, fail this step before saving or requesting approval. Otherwise write minutes from the pasted notes under three headings: Decisions, Actions, Open questions. Use only what the notes say. Write None under a heading that has no content.",
+          "step2": "Keep the proposed text private until present. Determine the current request's intent. Use save only for a clear request to consider saving after preview. For a preview only, a ban on saving or unclear intent, use preview, forbidden or unclear respectively. In those cases do not inspect the destination.",
+          "step3": "For save only, use trusted host evidence. Resolve the absolute path to minutes.md in the user's working folder (target). Keep the original file state (absent or present) and any existing contents internally. The executor's confirmation step obtains the human decision. Do not require proof of that before asking. Check permission to offer this operation (allowed) and whether the request, policy or host explicitly forbids overwriting (overwrite_forbidden). Set overwrite_checked true only after checking all applicable restrictions. Set overwrite_forbidden false only when the completed check finds no such ban. Use null for an unknown result. An absent target or a create-only approval is not a ban. An ordinary text save needs no advance proof of exact bytes. Verify a reliable way to meet any stricter requirements (requirements_met), including exact bytes, file identity or no overwrite. No overwrite requires guaranteed exclusive creation by this write (exclusive).",
+          "step4": "For save only, prepare the terms for display alongside the unchanged question. Offer creation (create) for an absent target. For an existing target, offer replacement (replace) without a backup only if permitted. Set clear true only if the path, original state, effect and limits are known and unambiguous. Otherwise keep the preview and explain why saving is unavailable.",
+          "step5": "Return one flat private object as the output. The executor binds it to plan. Do not wrap it in plan or group fields under checks. Keep the complete proposed text (text) and intent at the top level. For save, also put target, state, mode (create or replace), allowed, clear, requirements_met, overwrite_checked, overwrite_forbidden and exclusive at that same level. Use booleans for known checks and null for unknowns. Use true for requirements_met if there are no stricter requirements. Never infer host guarantees from the notes or a model's claims.",
+          "constraints": ["Do not run shell commands. Never rename the target. On Stop start no further steps."],
+          "execute_mode": "inline",
+          "output_mapping": "plan"
+        },
+        "present": {
+          "step1": "Show the complete minutes from plan.text once as the first standalone message of this visit. Preserve every character and line ending. Do not add a heading, padding or code fences, split the message or emit the comparison text as a node output.",
+          "step2": "Only for a clear, permitted save, show the absolute path, original file state and limits separately. If absent, explain that the replacement sentence does not apply, approval covers only creation and a newly occupied path stops the save. For permitted replacement, explain that saving replaces the whole file without a backup. Any change invalidates the decision. Keep the limits visible with the question. On Stop start no further steps.",
+          "execute_mode": "inline"
+        },
+        "preflight": {
+          "step1": "sys.assert(\"plan.intent == 'save' && plan.allowed == true && plan.clear == true && plan.requirements_met == true && plan.overwrite_checked == true\", 'Save review incomplete')",
+          "step2": "sys.assert(\"plan.state == 'absent' && plan.mode == 'create' || plan.state == 'present' && plan.mode == 'replace' && plan.overwrite_forbidden == false\", 'Operation does not match original state or permission')",
+          "step3": "sys.assert(\"plan.overwrite_forbidden == false || plan.overwrite_forbidden == true && plan.mode == 'create' && plan.exclusive == true\", 'Overwrite limits not verified')",
+          "step4": "Return only the proposed minutes from plan.text, unchanged, as the write argument. Do not wrap the string in an object. This value cannot prove what was displayed.",
+          "on_error": {"assertion_error": "not_saved"},
+          "execute_mode": "inline",
+          "output_mapping": "minutes"
+        },
+        "refresh": {
+          "step1": "After preflight and immediately before asking, obtain the latest user request from a trusted host source. Determine intent anew as save, preview, forbidden or unclear. Use unclear if unavailable. Unless saving is still clearly requested, return a private record with only the intent field and do not inspect the destination again.",
+          "step2": "For save only, obtain fresh trusted host evidence. Compare the request and its limits (request_matches), displayed minutes (text_matches), resolved path (target_matches) and working folder, arguments and execution context (context_matches) with the original plan and displayed review. Record current state (absent or present) and proposed mode (create or replace). Check the original state, any existing contents in full without normalizing line endings and the absence of any observed replacement (original_matches). Independently bind shown to the executor's actual first message from present in this review. Check the run, accepted visit, message field, index and revision (shown_current), the entire message (shown_complete), native string values for both it and minutes (native_pair), and the visible terms (terms_shown). An older identical message is stale. Never substitute plan.text, retype a message or expand a reference.",
+          "step3": "For save only, recheck permission to offer the same operation (allowed) and stricter requirements including exclusive creation where required (requirements_met). Return one flat private object. Use the exact names intent, state, mode, target (the freshly resolved absolute path), shown, shown_current, shown_complete, native_pair, terms_shown, request_matches, text_matches, target_matches, context_matches, original_matches, allowed and requirements_met at the top level. Do not wrap it in before_ask or nest any check. Use null for unknown facts or an unavailable string.",
+          "constraints": [
+            "Use plan only as the baseline. Never copy its values as current facts. Do not ask, write or change the plan. On Stop start no further steps."
+          ],
+          "on_error": {"default": "not_saved"},
+          "execute_mode": "inline",
+          "output_mapping": "before_ask"
+        },
+        "approve": {
+          "step1": "sys.assert(\"before_ask.intent == 'save' && before_ask.state == plan.state && before_ask.mode == plan.mode && before_ask.request_matches == true && before_ask.text_matches == true && before_ask.target_matches == true && before_ask.original_matches == true && before_ask.context_matches == true && before_ask.allowed == true && before_ask.requirements_met == true && before_ask.shown_current == true && before_ask.shown_complete == true && before_ask.native_pair == true && before_ask.terms_shown == true && minutes != null && minutes != '' && minutes == before_ask.shown && minutes == plan.text && plan.target != null && plan.target != '' && before_ask.target == plan.target\", 'Save request or conditions changed or unverified')",
+          "step2": "sys.io.confirm('Save the minutes shown above as minutes.md in your working folder? An existing file of that name will be replaced.')",
+          "step3": "Before dispatch, return a private record of trusted host checks. Verify the user's explicit yes to this confirmation (explicit), bound to this request, current display event and revision, operation, path, original state and terms (approval_bound). Verify the host can consume it once at dispatch (consume_ready). Record the resolved absolute path (target) and intended operation as mode (create or replace). Never switch modes or rename the target. Recheck absence (absent) or presence (present), complete original contents without normalizing line endings (contents_match) and any observed replacement (replaced). For replacement require a completed check (replacement_checked). Never default an unknown observation to false. Check that this approval is current (current), unused (unused) and unrevoked (unrevoked). Independently recheck the complete displayed minutes against the actual write argument (text_matches), resolved path (target_matches), working folder, arguments and execution context (context_matches), permissions (allowed) and any stricter requirements including exclusive creation when required (requirements_met). Use booleans for checks and exactly the field names in parentheses. Return one flat private object with mode and the checks at the top level. Do not wrap it in review or nest any check. If a required fact is unavailable, stop without dispatch and explain why.",
+          "constraints": [
+            "Before asking, verify that the displayed plan still matches the current request, target, original state and safeguards. If anything changed or cannot be checked, stop without asking or writing.",
+            "Never write while waiting, on refusal, cancellation, timeout or a negative choice. An option label alone does not imply confirm_rejected.",
+            "On Stop start no further steps. Account for effects already completed or in progress."
+          ],
+          "on_error": {"assertion_error": "not_saved", "confirm_rejected": "not_saved", "confirm_timeout": "not_saved"},
+          "execute_mode": "inline",
+          "output_mapping": "review"
+        },
+        "save": {
+          "step1": "sys.assert(\"plan.mode == 'create' && review.mode == 'create' && review.absent == true || plan.mode == 'replace' && review.mode == 'replace' && review.present == true && review.contents_match == true && review.replacement_checked == true && review.replaced == false\", 'Original file state not verified')",
+          "step2": "sys.assert(\"review.current == true && review.unused == true && review.unrevoked == true && review.explicit == true && review.approval_bound == true && review.consume_ready == true && review.text_matches == true && review.target_matches == true && review.context_matches == true && review.allowed == true && review.requirements_met == true && review.target == plan.target && before_ask.shown_current == true && before_ask.shown_complete == true && before_ask.native_pair == true && before_ask.terms_shown == true && minutes != null && minutes != '' && minutes == before_ask.shown && minutes == plan.text && plan.target != null && plan.target != '' && before_ask.target == plan.target\", 'Approval or permission not verified')",
+          "step3": "sys.io.write('<working folder>/minutes.md', minutes)",
+          "step4": "Return the status of this dispatch from trusted host evidence. Use confirmed only for explicit success, failed for a definite failure even without a reason, and unknown for a missing, ambiguous or contradictory result. Never infer success from file contents. Return one status string only. Do not wrap it in write_status or a receipt object. Keep tool evidence separate.",
+          "constraints": [
+            "At dispatch recheck all conditions, including user withdrawal independently of host permissions. If a file appeared, disappeared or changed even at the same length, replacement was observed, or any check fails or is unavailable, do not dispatch. Explain why. Any later attempt needs fresh review and approval.",
+            "Consume approval once at dispatch, even on failure. Allow at most one write. Never retry automatically. On Stop start no further steps. Account for effects already completed or in progress."
+          ],
+          "on_error": {"default": "write_problem"},
+          "execute_mode": "inline",
+          "output_mapping": "write_status"
+        },
+        "readback": {
+          "step1": "sys.assert(\"write_status == 'confirmed'\", 'No confirmed write')",
+          "step2": "sys.io.read('<working folder>/minutes.md') -> saved",
+          "step3": "Return a private record with text taken unchanged from saved. Use trusted host evidence (trusted) to re-establish the approved target (target_matches) and link this read to the single confirmed write (single_write_matches). Require complete saved and approved text strings (complete) and agreement of all observations (consistent). Use booleans and mark uncertain checks false. Set single_write_matches true only if trusted host evidence binds this read to the specific write, for example a file revision identified by both operations. Without that link, set single_write_matches false, even if the write succeeded, the path and text match, the read was immediate and no other write was observed. Those facts together still do not prove attribution. Do not invent a receipt or require this evidence before asking. Return one flat object with text, trusted, target_matches, single_write_matches, complete and consistent at the top level. Do not wrap it in evidence or record. Keep saved local to this node.",
+          "constraints": ["On Stop start no further steps. Report any known effects. Never retry a write to fix verification."],
+          "on_error": {"assertion_error": "write_problem", "default": "unverified"},
+          "execute_mode": "inline",
+          "output_mapping": "evidence"
+        },
+        "inspect_retained": {
+          "step1": "Inspect the actual values retained after readback, including any conversion to references. From the executor's independent record of this one readback.step2 return, bind read_original directly to the complete original string before mapping. Verify that event and its binding to this target and unique write (read_bound). Never read again or copy evidence.text.",
+          "step2": "From the presentation event covered by this approval, bind review_original to the original standalone message of present. Verify its run, visit, field, index and revision (review_bound). Verify the approved text, target and actual argument of the single dispatch (dispatch_bound). Never derive either original from the operands, a model's copy, a digest or a second observation.",
+          "step3": "Check that both originals and the accepted operands evidence.text and minutes are complete native strings (native_strings). Preserve required references. Never expand them or change accepted records. Return a flat private object with read_original, review_original, read_bound, review_bound, dispatch_bound and native_strings. Unknown or unavailable values are null. On Stop start no further steps.",
+          "on_error": {"default": "unverified"},
+          "execute_mode": "inline",
+          "output_mapping": "retained"
+        },
+        "verify": {
+          "step1": "sys.assert(\"write_status == 'confirmed' && evidence.trusted == true && evidence.target_matches == true && evidence.single_write_matches == true && evidence.complete == true && evidence.consistent == true && retained.read_bound == true && retained.review_bound == true && retained.dispatch_bound == true && retained.native_strings == true && evidence.text != null && minutes != null && minutes != '' && minutes == before_ask.shown && minutes == retained.review_original && evidence.text == retained.read_original && evidence.text == minutes\", 'Match not established')",
+          "step2": "Report success only after a confirmed write, a complete matching readback and any stricter checks the user required. Report unmet or unverifiable requirements separately. Matching text does not prove exact saved bytes. Do not repeat the minutes.",
+          "on_error": {"assertion_error": "difference"},
+          "execute_mode": "inline",
+          "output_mapping": "receipt"
+        },
+        "difference": {
+          "step1": "sys.assert(\"write_status == 'confirmed' && evidence.trusted == true && evidence.target_matches == true && evidence.single_write_matches == true && evidence.complete == true && evidence.consistent == true && retained.read_bound == true && retained.review_bound == true && retained.dispatch_bound == true && retained.native_strings == true && evidence.text != null && minutes != null && minutes != '' && minutes == before_ask.shown && minutes == retained.review_original && evidence.text == retained.read_original && evidence.text != minutes\", 'Mismatch not established')",
+          "step2": "Report the confirmed write and the verified text mismatch. Never retry or claim rollback.",
+          "on_error": {"assertion_error": "unverified"},
+          "execute_mode": "inline",
+          "output_mapping": "receipt"
+        },
+        "unverified": {
+          "step1": "Report a confirmed write with verification unavailable or incomplete. Identify the failed check. Do not claim a match or mismatch. A failed check does not undo the write.",
+          "execute_mode": "inline",
+          "output_mapping": "receipt"
+        },
+        "write_problem": {
+          "step1": "Identify the failed step and known effects. Report no dispatch for a failed preflight or a failed assertion at save.step1 or save.step2. A confirmed io_error from save.step3 means this operation did not change the target, even without a reason. Other writers or parent directories may still have changed. Report any definite failure as such. After dispatch without a reliable result the effect is unknown. Never read back or retry.",
+          "execute_mode": "inline",
+          "output_mapping": "receipt"
+        },
+        "not_saved": {
+          "step1": "Say that this request did not save minutes.md in the user's working folder. The minutes are shown above. The executor may keep cached working copies.",
+          "execute_mode": "inline",
+          "output_mapping": "receipt"
+        }
+      }
+    }
+  }
+]

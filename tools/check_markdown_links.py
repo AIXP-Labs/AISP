@@ -88,7 +88,7 @@ def github_like_anchor(text: str) -> str:
     text = inline_text(text).strip().lower()
     text = re.sub(r"<[^>]+>", "", text)
     text = re.sub(r"[^\w\u4e00-\u9fff\-\s]", "", text)
-    text = re.sub(r"\s+", "-", text)
+    text = re.sub(r"\s", "-", text)  # Adjacent spaces survive punctuation removal.
     return text.strip("-")
 
 
@@ -105,10 +105,46 @@ def heading_anchors(path: Path) -> set[str]:
     return anchors
 
 
+# The author row can lose *both* section signs and still have paired backticks.
+_READING_PATHS = {
+    "New to AISP": ["§§0-4", "§22"],
+    "第一次了解 AISP": ["§§0-4", "§22"],
+    "Skill author": ["§§5-13", "§§20-23"],
+    "技能作者": ["§§5-13", "§§20-23"],
+    "Validator implementer": ["§§4,8-13,17"],
+    "Validator 实现者": ["§§4,8-13,17"],
+    "Runtime implementer": ["§§14-17"],
+    "Runtime 实现者": ["§§14-17"],
+    "Registry or distribution implementer": ["§§17,20-21"],
+    "Registry / 分发实现者": ["§§17,20-21"],
+}
+
+
+def _reading_path_error(path: Path, line: str) -> str | None:
+    if not line.startswith("|"):
+        return None
+    reader = line.split("|", 2)[1].strip()
+    if path.name == "specification.md" and reader == "New to AISP":
+        expected = ["§§0-4"]
+    elif path.name in {"AISP_Protocol.md", "AISP_Protocol_cn.md"} and reader in _READING_PATHS:
+        expected = _READING_PATHS[reader]
+    else:
+        return None
+    normalized = line.replace("、", ",").replace(" ", "")
+    if re.findall(r"§+\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*", normalized) != expected:
+        return "expected reading path " + " then ".join(expected)
+    return None
+
+
+def _mask_inline_code(line: str) -> str:
+    # Skip escaped punctuation and allow a shorter run of backticks inside a span.
+    return re.sub(r"\\[\\`]|(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", lambda m: "x" * len(m[0]), line)
+
+
 def extract_links(line: str) -> list[str]:
     # Keep non-empty labels such as [`file`](target.md), while masking syntax
     # inside a complete inline-code example like `[file](missing.md)`.
-    line = re.sub(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", lambda match: "x" * len(match.group(0)), line)
+    line = _mask_inline_code(line)
     links: list[str] = []
     pattern = re.compile(r"(?<!!)(?:\[[^\]]+\]\(([^)]+)\)|<((?:\.?\.?/|[^:>\s]+/)[^>\s]*)>)")
     for match in pattern.finditer(line):
@@ -139,6 +175,11 @@ def check_links(root: Path, targets: list[str]) -> list[dict[str, Any]]:
             problems.append(problem(root, file_path, 0, "", f"cannot read Markdown source: {exc}"))
             continue
         for line_no, line in prose_lines(text):
+            error = _reading_path_error(file_path, line)
+            if error:
+                problems.append(problem(root, file_path, line_no, "", error))
+            elif "`" in line and _mask_inline_code(line).count("`") % 2:
+                problems.append(problem(root, file_path, line_no, "`", "unpaired backtick"))
             for raw_link in extract_links(line):
                 target = html.unescape(link_target(raw_link))
                 target_lower = urllib.parse.unquote(html.unescape(target)).lower()
@@ -189,6 +230,9 @@ def problem(root: Path, path: Path, line: int, link: str, message: str) -> dict[
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description="Check local Markdown links and heading anchors.")
     parser.add_argument("--root", default=".", help="Repository root.")
     parser.add_argument("--json", action="store_true", help="Emit JSON instead of text.")

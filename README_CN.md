@@ -8,310 +8,328 @@
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.11-blue.svg)](pyproject.toml)
 [![Axiom 0](https://img.shields.io/badge/Axiom_0-Human_Sovereignty_and_Wellbeing-orange.svg)](GOVERNANCE.md)
 
-**AISP 把可执行、可治理、可分发的 AI 技能打包成自包含技能文件夹。**
+**AISP 规定了 AI 技能的打包方式。** 每个技能都有一个可以检查和分发的目录。 `aisp.aisop.json` 里有 [AISOP V1.0.0](https://aisop.dev) 程序和技能合同。合同说明何时调用技能、必须遵守哪些规则、需要哪些文件。支持 [Agent Skills](https://agentskills.io/specification) 的宿主通过生成的 `SKILL.md` 发现技能，再把程序交给执行器。
 
-AISP 是以 AISOP 为执行基础、借 Agent Skills 标准桥接的可治理技能包。
+**上手指南** · [制作阅读卡](docs/guides/first-aisp-skill_CN.md) · [将会议纪要流程转成技能](docs/guides/convert-a-skill_CN.md) · [运行易经技能并核对结果](docs/guides/run-your-first-skill_CN.md)
 
-> **AISP V1.0.0 协议修订版：**必需的 M7 接口和版本条件引导已实现。SoulRun 是可替换默认值，不是协议依赖。本地一致性检查不认证全部运行期保证、外部副本或发布资格。详见[发布证据要求](docs/reference/release-evidence-matrix_CN.md)。
-
-[协议规范](specification/AISP_Protocol_cn.md) | [快速开始](#快速开始) | [示例](#示例) | [发布证据](docs/reference/release-evidence-matrix_CN.md) | [验证器覆盖](docs/reference/validator-coverage.md) | [AIXP Labs](#aixp-labs-aixpdev)
-
-| 事实 | 值 |
-|------|----|
-| 协议 | AISP V1.0.0 |
-| 全称 | AI Skill Protocol（AI 技能协议）|
-| 权威域名 | [aisp.dev](https://aisp.dev) |
-| 执行层 | [aisop.dev](https://aisop.dev) |
-| 默认执行器（可替换）| SoulRun（`soulrun.dev`）|
-| 基础公理 | Human Sovereignty and Wellbeing（人类主权与福祉）|
-
-## AISP 是什么？
-
-AISP 定义 AI 的**技能包层**。[Agent Skills](https://agentskills.io/specification)（`SKILL.md`）用散文加渐进披露描述技能；AISP 解决的是另一个问题：如何把一个技能打包成**真正可执行的程序**，并带有可机器检查的合同、声明式资源、验证规则和分发生命周期。
-
-一个原生 AISP 技能是一个文件夹 `aisp/<id>_aisp/`，包含固定文件名的 AISOP 程序 `aisp.aisop.json`、必需的生成式 `SKILL.md` 接口和已声明资源。生成式 `README.md` 用于介绍技能包（通常推荐，strict/release profile 必需）。技能合同是程序内部的 `user.content.aisp_contract` 真 JSON object，不是另一个文件。生成、进化和分发由作者自选的外部工具承担。
-
-**核心理念**：硬保证是强制出来的，不是提示出来的。红线通过 `non_negotiable.enforced_by -> sys.*`、`aisop.main` 或受限 tools 绑定到真实机制。信任绝不自报。
-
-**互补，非替代**：业务定义保留在 `aisp.aisop.json`；所有合规包 MUST 包含生成的同目录 `SKILL.md` 兼容接口（M7）。固定引导程序将执行交给合规执行器，默认 SoulRun。没有执行器就停止，不自行执行或续跑；经执行器读取及用户要求的代码审查仍允许。
-
-## 仓库范围
-
-| 本仓库包含 | 用途 |
-|------------|------|
-| `specification/` | 规范性协议文档、一致性标准和 Proto schema |
-| `schemas/` | 合同、runtime trace、registry manifest、工具能力的 JSON Schema |
-| `tools/` | 零运行时依赖的参考 validator、hash 工具、README/SKILL.md 生成器和 bridge 检查器 |
-| `examples/aisp/` | 原生 AISP 技能包示例，用于演示和验证 |
-| `docs/` | 指南、参考、ADR、生命周期说明和信任边界文档 |
-| `tests/` | 回归测试以及有效/无效 fixture |
-
-本仓库**不**内置生产级 AISOP runtime、registry 服务或信任授权机构。你可以在这里读取、发现、验证、hash 和审查技能。要执行技能，需要使用遵守 AISP runtime 规则的 AISOP-compatible runtime。
-
-## 核心特性
-
-- **可执行 Skill IR** — 技能本体是合法 AISOP V1.0.0 程序（`aisop.main`、`functions`、`sys.*`），不是散文指令。
-- **合同在 user 消息** — `user.content.aisp_contract` 是真 JSON object，模型在这一轮直接读到。
-- **Policy-as-Code 红线** — `non_negotiable.enforced_by` 把规则绑定到真实机制；只有 runtime 真执行的机制才是硬保证。
-- **Folder-per-Skill** — 一个技能就是一个自包含文件夹；文件夹名等于 `id` 且以 `_aisp` 结尾。
-- **运行时无关发现** — `aisp_list.json`、`aisp_list.py` 和文件夹 glob 让 agent 不运行 runtime 也能发现技能。
-- **两层结构** — Tier A 放可执行结构与操作；Tier S 放触发、红线、发现、风险和资源清单。
-- **机器可检查一致性** — M/R/SE/EC 规则族明确包、runtime、安全和生态预期。
-- **必需的 `SKILL.md` 兼容接口** — M7 检查文件存在、技能派生的 name/description/license 和固定执行器引导正文。五个命令字符串和一个冻结版本策略可变；它们是配置值，不是多套引导流程。业务逻辑保留在 AISP 程序中。
-- **Axiom 0 强制** — 每个技能继承人类主权与福祉；`sys.io.confirm` 保持强制阻塞。
-
-## 协议栈
-
-```text
-应用层
-  |
-AISP  - 技能包层（本协议）
-  |
-AISOP - 执行层（.aisop.json 流程程序）
-  |
-合规 AISP/AISOP 执行器（默认 SoulRun，可替换）
-```
-
-AISP 把 AISOP 程序打包成可发现、可触发、可治理、可分发的技能单元。它建在 AISOP 之上用于执行，不重新定义执行引擎。每一层都独立持守 Axiom 0。
-
-## 技能如何运行
-
-只有**一条引导流程、一个核心判断**：所配执行器已安装的包版本是否满足冻结的 `executor_version_policy.requirement`？
-
-| 版本状态 | 行为 |
-|---|---|
-| 满足 `>=X.Y.Z` 或 `==X.Y.Z` | 直接交给执行器运行，不询问安装/升级。 |
-| 已证实未安装，或不满足约束 | 询问是否安装满足约束的版本。仅在同意后安装，再核对同一条件，满足才运行。 |
-
-拒绝、安装失败或安装后复查失败/仍不满足时停止。版本输出未知、权限拒绝和超时是探测错误，不是未安装证明，不能因此重装。`==` 必须安装精确版本；涉及降级时也须明示并取得同意。
-
-SoulRun 默认下限在首次生成或显式刷新时解析最新稳定版，并冻结成具体版本。普通重生成保留冻结下限，运行期版本检查不查询 latest；显式约束优先。仓内示例目前为 `>=1.0.1`，不代表协议永久最低版本，也不声称它是今天的最新版。安装仅在用户同意后才可访问包源。版本满足也不豁免技能自身的业务确认门。
+[快速开始](#快速开始) · [示例](#示例) · [技能包结构](#aisp-是什么) · [运行技能](#技能如何运行) · [仓库检查](#仓库检查) · [英文规范](specification/AISP_Protocol.md) · [中文译本](specification/AISP_Protocol_cn.md) · [AIXP Labs](#aixp-labs-aixpdev)
 
 ## 快速开始
 
-参考工具需要 Python 3.11 或更高版本。可直接在源码目录运行脚本，只用标准库，
-无须安装本仓库。
-
-测试依赖、可选开发安装与打包方式见[贡献指南](CONTRIBUTING_CN.md#文档检查)。
-仅分发工具的 wheel 不包含技能示例、schema 或执行器。
-
-忽略规则不会清理已跟踪文件、历史或归档。分享前须检查实际产物，
-见[安全政策（英文）](SECURITY.md#repository-hygiene)。
-安装成功或检查通过不代表获准发布。
-
-### 1. 查看包结构
-
-规范性的 AISP 包结构如下：
-
-```text
-aisp/
-└── yijing_aisp/            # 文件夹名 == id，必须以 _aisp 结尾
-    ├── README.md           # 生成式介绍；SHOULD，strict/release 必需
-    ├── SKILL.md            # MUST：生成式 Agent Skills 兼容接口
-    ├── aisp.aisop.json     # 固定文件名；技能本体
-    └── data/
-        ├── hexagrams.json
-        └── interpretation_guide.md
-```
-
-在本仓库中，示例包位于 `examples/aisp/`：
-
-```text
-examples/aisp/
-├── README.md
-├── aisp_list.json
-├── aisp_list.py
-├── _shared/
-├── yijing_aisp/
-├── stock_analysis_aisp/
-└── aisp_creator_evolution_aisp/
-```
-
-### 2. 阅读合同片段
-
-完整示例见 [`examples/aisp/yijing_aisp/aisp.aisop.json`](examples/aisp/yijing_aisp/aisp.aisop.json)。它的合同位于 user 消息中：
-
-```json
-{
-  "role": "user",
-  "content": {
-    "instruction": "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main",
-    "aisp_contract": {
-      "profile": "aisp.skill.v1",
-      "invocation": {
-        "mode": "auto_or_manual",
-        "when_to_use": ["..."],
-        "when_not_to_use": ["..."]
-      },
-      "non_negotiable": [
-        { "rule": "...", "enforced_by": "interpret.step1:sys.assert" }
-      ],
-      "discovery": { "category": "culture", "tags": ["..."] },
-      "risk_level": "low",
-      "resources": [
-        { "id": "hexagrams", "path": "data/hexagrams.json", "kind": "data", "mode": "read_only" }
-      ]
-    }
-  }
-}
-```
-
-### 3. 发现示例技能
+在可信的仓库副本根目录，用 **Python 3.11 或更高版本** 检查[易经技能](examples/aisp/yijing_aisp/)。校验器只用标准库，可离线运行，无需安装本项目、执行器或模型，也不需要 API 密钥。
 
 ```bash
-# 安全读取已生成索引；不执行脚本。
-python -B -m json.tool examples/aisp/aisp_list.json
-
-# 扫描示例技能文件夹并重新生成索引。
-python -B examples/aisp/aisp_list.py --json
+python -B tools/aisp_validate.py --strict-readme examples/aisp/yijing_aisp
 ```
 
-技能文件夹是真相源。`aisp_list.py` 是生成器，`aisp_list.json` 是缓存。
+预期输出为 `PASS`、技能包路径和 `(0 fail, 0 warn)`。校验器检查程序、声明的资源及生成的接口。加上 `--strict-readme` 还要求技能 README 与生成结果一致。这条命令不改文件，也不会起卦。
 
-### 4. 执行前验证
+**零警告的技能也可能执行代码。** 易经技能运行到 `cast.step1` 时会执行 Python。可以先[查看这一步](examples/aisp/yijing_aisp/aisp.aisop.json)，再决定是否运行。
 
-最小本地检查：
+检查失败时，可按[错误代码](docs/reference/error-codes.md)定位问题。检查通过后，请对照[验证边界](#验证边界)确认还需核实什么。
+
+## 示例
+
+| 技能 | 技能版本 | 风险 | 用途和审查重点 |
+|---|---|---|---|
+| [易经](examples/aisp/yijing_aisp/) | 1.0.1 | **low** | 随机起卦，在 64 卦表中查本卦和变卦。所有函数均在当前上下文执行。 |
+| [股票分析](examples/aisp/stock_analysis_aisp/) | 2.0.0 | **medium** | Python 脚本用 `--sample` 从标准输入读取 CSV，只分析虚构代码 EXMP 的八条收盘价。`analyze` 函数需要子代理。 |
+| [Creator](examples/aisp/aisp_creator_evolution_aisp/) | 1.1.0 | **high** | 创建、转换或修订技能。使用子代理，验证私有草稿，交付前征求批准。 |
+
+三个示例都使用 AISP V1.0.0。技能版本、执行器版本要求和协议版本各自独立。
+
+### 检查整个集合
 
 ```bash
 python -B tools/aisp_validate.py examples/aisp
+```
+
+本版预期为 `(0 fail, 4 warn)`。股票分析和 Creator 的合同都把一条规则绑定到 `tools`，各产生下列两条警告。易经也声明了工具，但没有规则采用这种绑定。
+
+| 警告 | 需要核对的内容 |
+|---|---|
+| `AISP_W_M4_BROAD_TOOL` | 命令行或代码执行工具的能力可能超出名称所示的范围。请检查实际操作。 |
+| `AISP_W_R6_TOOLS_CONDITIONAL` | 只有运行时确实禁用清单外的工具，工具清单才能限制执行。 |
+
+警告变化时，先查明是哪一个技能产生了警告。遇到生成文件不一致时，先核对程序、声明的文件和原有启动配置，再决定是否[重新生成](#仓库检查)。
+
+默认情况下，只有警告时退出码仍为 `0`。加上 `--warnings-fail` 后，有警告就返回 `1`，报告仍可能显示 `PASS`。
+
+<details>
+<summary>Creator · 审查草稿、回放用例与批准交付</summary>
+
+先审阅内置工具、用例命令及[候选检查脚本](examples/aisp/aisp_creator_evolution_aisp/scripts/check_generated_candidate.py)。位置参数传草稿目录，`--workspace` 传草稿直接父目录的绝对路径，`--creator-root` 传 Creator 技能目录。
+
+- **回放。** 草稿包含可执行脚本时，给 `--replay-workspace` 指定一个宿主已授权、现有且为空的私有目录，使用绝对路径。该目录须与草稿工作区、Creator 和交付位置分离。无脚本的草稿省略此参数。请使用隔离环境，`shell=False` 不隔离文件系统或网络。静态检查或证据检查失败时不回放，回放遇到意外失败时停止。
+- **交付。** 新建技能须先取得批准，且目标路径尚未占用。替换已有技能须另行批准具体变更并核验备份。只能删除已列明、已获准删除且原始摘要仍一致的文件。发布需单独决定。
+
+参见 [Creator 审查说明](examples/aisp/aisp_creator_evolution_aisp/README_CN.md)和[快照更新流程](docs/guides/snapshot-release-workflow.md)。内置快照的来源和版本仍需另行核实。
+
+</details>
+
+## AISP 是什么？
+
+一个原生技能占用一个文件夹。以[易经](examples/aisp/yijing_aisp/)为例，目录名 `yijing_aisp` 与 `system.content.id` 一致。即使 `SKILL.md` 声明了 `name: "yijing"`，目录名仍须保留 `_aisp` 后缀。若宿主要求两者同名，请在安装前[核对兼容性](docs/topics/interoperability-with-agent-skills.md#required-interface)。只改目录名会导致 AISP 身份检查失败。
+
+```text
+yijing_aisp/
+├── aisp.aisop.json
+├── SKILL.md
+├── README.md
+└── data/
+    ├── hexagrams.json
+    └── interpretation_guide.md
+```
+
+| 文件 | 作用 |
+|---|---|
+| [`aisp.aisop.json`](examples/aisp/yijing_aisp/aisp.aisop.json) | 必需的程序文件。执行层（Tier A）定义流程、函数和操作。合同层（Tier S）位于 `user.content.aisp_contract`。 |
+| [`SKILL.md`](examples/aisp/yijing_aisp/SKILL.md) | 同目录下必需的生成接口（M7），用于发现技能并交给执行器。业务步骤保留在程序中。 |
+| [`README.md`](examples/aisp/yijing_aisp/README.md) | 建议生成的技能介绍。参考检查器启用 `--strict-readme` 时要求提供此文件。 |
+| [`data/`](examples/aisp/yijing_aisp/data/) | 两份声明为 `read_only` 的文件。每个技能可以自行安排资源目录。 |
+
+集合在 `aisp/<id>/` 下登记技能，也可在 `aisp/_shared/` 提供共享文件。单独分发技能前，先将它使用的共享资源复制到技能目录内，将作用域改为 `skill`，并更新路径、引用和摘要（§13）。
+
+### 从合同规则追到交付结果
+
+打开[程序](examples/aisp/yijing_aisp/aisp.aisop.json)的第二条消息。它的 `aisp_contract` 使用 `aisp.skill.v1`，下面摘录了 `non_negotiable` 中的一项。
+
+```json
+{
+  "rule": "Do not interpret without a cast hexagram.",
+  "enforced_by": "interpret.step1:sys.assert"
+}
+```
+
+| 要核对什么 | 去哪里查 |
+|---|---|
+| 规则检查了什么？ | 校验器把 `interpret.step1:sys.assert` 定位到可达步骤。该断言只检查 `hexagram != null`。 |
+| 查表成功了吗？ | 在 `cast.step3` 对照[卦表](examples/aisp/yijing_aisp/data/hexagrams.json)核对两个卦键和两个卦名。缺键、缺名或名称空白时必须停止解读。断言通过并不能证明查过表。 |
+| 用户收到了什么？ | `interpret.step4` 核对免责声明原文。对照已检查的 `reading.summary` 和 `reading.disclaimer` 核实交付内容。两者都须原样保留，中间空一行，以下句子必须是解读的最后一行。 |
+
+> For reflection only, not deterministic prediction.
+
+[§10](specification/AISP_Protocol_cn.md#10-non_negotiable--enforced_by红线绑定) 允许 `non_negotiable[].enforced_by` 使用四种写法。绑定到步骤时使用 `<node>.stepN:sys.assert` 或 `<node>.stepN:sys.io.confirm`。绑定到 `aisop.main` 只检查流程图是否存在。绑定到 `tools` 要求提供受限的工具清单，实际限制取决于运行时是否落实。
+
+## 技能如何运行
+
+**启动前先判断请求是否适用。** 阅读程序中完整的[调用条件](specification/AISP_Protocol_cn.md#9-invocation触发)。即使用户点名调用，命中 `when_not_to_use` 也不能启动。条件不明确时先询问。易经技能需要具体问题，排除需要专业人士判断的医疗、法律或财务决策。
+
+宿主读取 `SKILL.md` 后，须在执行任何命令前独立核实启动程序、模块和运行环境。随仓技能默认使用 [SoulRun](https://pypi.org/project/soulrun/1.0.4/)，该启动方式要求 `soulrun>=1.0.4`。其他合规执行器需要各自的启动命令和明确的版本策略。没有可用的合规执行器时须停止，宿主不得自行接管技能。
+
+### 手动准备 SoulRun
+
+使用宿主实际调用的 Python 3.11 或更高版本环境。仅在新环境中或明确要升级时执行安装命令。已安装的软件包版本满足要求时，直接从版本检查开始。未完成的运行要保留原环境和缓存。
+
+```bash
+python -m pip install --upgrade "soulrun>=1.0.4"
+```
+
+分别核对已安装的软件包和本地引擎。
+
+```bash
+soulrun --version
+soulrun --verify-engine
+```
+
+| 检查命令 | SoulRun 1.0.4 的预期输出 |
+|---|---|
+| `soulrun --version` | `soulrun 1.0.4 (engine 1.0.4)` |
+| `soulrun --verify-engine` | `engine 1.0.4: unchanged` |
+
+请用**软件包版本**判断是否满足技能的执行器要求。新版输出可能不同。引擎核验只比较本地文件与清单。版本无法判定、引擎有变化或宿主使用了其他环境时，停止运行。
+
+<details>
+<summary>由宿主提议安装或升级时，如何确认</summary>
+
+| 已安装版本与 `executor_version_policy.requirement` 的关系 | 宿主操作 |
+|---|---|
+| 满足 `>=X.Y.Z` 或 `==X.Y.Z` | 直接使用该执行器，无需询问安装。业务确认仍须逐项执行。 |
+| 已确认未安装或版本不符 | `>=` 提议安装满足下限的最新稳定版。`==` 提议安装指定的精确版本，若涉及降级须明确告知用户。 |
+| 执行器不可用、输出无法识别、超时、权限被拒或其他探测错误 | 停止。不能因探测失败或运行失败就自行重装。 |
+
+**安装确认** · [§20.1](specification/AISP_Protocol_cn.md#201-执行器配置与执行)
+
+1. 征求同意前，核实并展示当前版本或已确认的未安装状态、冻结的版本要求、精确目标版本、目标环境、操作和完整命令。若使用版本范围，须取得独立证据，确认该命令在目标环境中只能选中该版本。
+2. 确认原句为 `Apply the executor installation plan shown above?` 仅对本次计划选择 `install` 才允许安装。选择 `do_not_install`、拒绝、未同意或超时都要停止。安装批准不授权业务操作。
+3. 安装前再次核对命令、目标版本和环境。若有变化，停止原计划，核实并展示新计划，重新征求同意。
+4. 安装成功后，确认所装版本与获准版本完全一致且满足冻结要求，才能运行技能。安装或升级失败时，不得运行技能。重新探测版本，并如实说明原先安装的执行器是否仍可用。
+
+</details>
+
+### 在已核实的宿主上试运行易经技能
+
+向宿主提供[易经目录](examples/aisp/yijing_aisp/)的绝对路径，并在仓库外新建私有工作目录。先审阅程序、起卦代码、数据文件和启动配置。练习时可用以下虚构请求。
+
+> 请运行 yijing_aisp，为这个问题起一卦。筹备读书会时我可以思考什么？
+
+依次核实起卦、查表和[实际交付的解读](#从合同规则追到交付结果)。分别记录运行如何结束、用户收到了什么。仅凭退出码 `0` 或仍在等待回答，无法判断用户已批准或任务已完成。详见[首次运行指南](docs/guides/run-your-first-skill_CN.md)。
+
+<details>
+<summary>宿主不能启动子代理时的示例命令 · 会启动运行，可能写入本地文件</summary>
+
+请从仓库旁的私有工作目录开始，本例假设仓库目录名为 `AISP-Protocol`。把上方请求的一次性 UTF-8 副本保存为工作目录中的 `message.txt`。同一项目和运行目录的默认作用域内只保留一个活跃会话，等待回答期间也算活跃（[§4.2](specification/AISP_Protocol_cn.md#42-runtime-一致性)）。
+
+```bash
+soulrun --aisp ../AISP-Protocol/examples/aisp/yijing_aisp --soulrun-cache-dir .soulrun_cache --user-message-file message.txt --host-tool "agent=false"
+```
+
+- 按实际目录调整路径，如实申报宿主能力。能启动子代理时使用 `agent=true`。易经在当前上下文运行。标注 `execute_mode: "agent"` 的函数须独立派发给子代理，无法派发时不得改在当前上下文执行。
+- SoulRun 可能移动消息文件，并在缓存中保存请求和答复。仓库忽略规则不保护此目录。若请求禁止写入运行记录，启动前必须确认宿主能遵守此限制。
+- 命令行可能只返回下一轮指令。按宿主流程继续处理，不要重新起卦。
+
+</details>
+
+## 验证边界
+
+| 证据 | 可以核对 | 仍需核实 |
+|---|---|---|
+| 静态校验 | M1–M7 和部分安全、集合规则 | 是否按 R1–R8 实际执行和交付 |
+| 生成文件 | README 派生结果、接口头部、固定引导流程、五项启动字符串和冻结的版本策略 | 实际安装的执行器、宿主能力和命令行为 |
+| 运行轨迹 | v1 记录格式和部分事件之间的关系 | 事件是否真实发生，证据来源是否可信 |
+| 摘要 | 覆盖范围内的原始字节或规范化值是否与记录一致 | 来源、可信性以及摘要未覆盖的文件 |
+
+执行器按 [R1–R8](specification/AISP_Protocol_cn.md#42-runtime-一致性) 运行 `user.content.aisop.main`。请针对实际使用的版本核实以下事项。
+
+- 每个执行任务的模型上下文，包括所有子代理，都要在首步前收到原始入口句和完整、未经改动的合同。若传入引用，须确认该上下文已经读到原文。撰写最终答复时仍须能取得合同。AISP 入口或合同无效时须明确拒绝，不能退回普通 AISOP 执行。
+- 公理 0 维护人类主权与福祉。执行规定的断言，到达 `sys.io.confirm` 时阻塞等待。答复须对应当前问题和操作。自由文本只提供输入。用户拒绝可选保存时不写入。用户发出 Stop 后不启动新步骤，并说明已完成或进行中的操作。
+
+`SKILL.md` 缺失、过时或与生成规则不符都会使 M7 失败。兼容接口校验器还会检查路径和原生技能包。运行命令前须独立核实启动程序和各项参数。
+
+## 仓库检查
+
+除特别说明外，以下命令均从仓库根目录运行。分享前请检查本地路径和输出内容。忽略规则不会清理已跟踪文件、历史记录或归档。详见[仓库隐私检查](SECURITY.md#repository-hygiene)。
+
+<details>
+<summary>检查发现索引、生成文件和本地摘要 · 只读</summary>
+
+先把索引当作数据读取。审阅 `aisp_list.py` 后再运行脚本。脚本扫描技能目录，实际内容以技能目录为准。索引检查末尾应显示 `3 AISP skill(s).` 和 `aisp_list.json ok`。
+
+```bash
+python -B -m json.tool examples/aisp/aisp_list.json
+python -B examples/aisp/aisp_list.py --check
+```
+
+EC1 要求集合提供 README。`aisp_list.py` 和 `aisp_list.json` 每缺一份产生一条警告。单包检查跳过 EC1。单独运行上面的索引检查时，索引缺失或过期都会失败。即使打印清单里看不到 `internal_only` 项，本地 JSON 仍可能包含其元数据，不要公开这类索引。
+
+```bash
+python -B tools/aisp_validate.py --json examples/aisp/yijing_aisp
+python -B tools/aisp_hash.py --json examples/aisp/yijing_aisp
 python -B tools/aisp_readme.py examples --check-all
 python -B tools/aisp_skill_md.py examples --check-all
+python -B tools/aisp_validate.py --strict-readme examples/aisp
 python -B tools/aisp_validate_agent_skill_bridge.py examples/aisp --strict-readme
 ```
 
-完整发布门检查：
+两条 JSON 命令各有不同的用途。
+
+| 命令 | 如何读结果 |
+|---|---|
+| `aisp_validate.py --json` | 易经示例的 `reports[0]` 应包含 `conformant: true`、`fail_count: 0` 和 `warning_count: 0`。各项检查见 `results`。 |
+| `aisp_hash.py --json` | 1.1 版清单记录程序、合同和已声明资源的摘要。另行核对 `SKILL.md` 和其他未覆盖的文件。 |
+
+[清单](docs/reference/registry-runtime-artifacts.md)对程序 JSON 的键排序后计算摘要。摘要相同无法证明源文件字节或 JSON Flow 入口顺序一致。资源文件按原始字节计算摘要。修改已声明的文档，例如 [Creator 中文说明](examples/aisp/aisp_creator_evolution_aisp/README_CN.md)，会改变资源摘要。修改后应重新生成并核对[技能 README](docs/reference/generated-readme.md)。
+
+</details>
+
+<details>
+<summary>用运行轨迹和能力记录检查工具限权 · 离线</summary>
+
+对 `enforced_by: tools`，`--strict-tools` 接受以下两类证据中的任意一种。
+
+- 同一次运行的合规轨迹。顶层须声明 `tool_enforcement: "hard"`，且对应的 `hard` 限权事件须覆盖每个声明的工具。
+- 附来源说明的能力记录，对每个声明的工具均标明 `hard` 强制限权。
+
+两类证据同时提供时，完整的能力记录可以补充覆盖缺口。它不能推翻失败或矛盾的轨迹、仅作建议的声明，或已声明工具的 `advisory`、`unknown` 事件。仅在顶层声明 `hard` 不够。即使不开严格模式，能力记录格式错误也会失败。测试样本通过不能认证真实执行器，也不授予运行或发布许可。
+
+前两条命令分别使用各自的 `hard-pass.json`。第三条用单独的能力记录检查股票示例。三次严格检查各保留一条工具能力范围过宽的警告。最后两条命令单独检查轨迹。
+
+```bash
+python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json examples/aisp/stock_analysis_aisp
+python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json examples/aisp/aisp_creator_evolution_aisp
+python -B tools/aisp_validate.py --strict-tools --tool-capabilities tests/fixtures/tool_capabilities/hard_tools.json examples/aisp/stock_analysis_aisp
+python -B tools/aisp_check_runtime_trace.py examples/aisp/stock_analysis_aisp examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json
+python -B tools/aisp_check_runtime_trace.py examples/aisp/aisp_creator_evolution_aisp examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json
+```
+
+</details>
+
+<details>
+<summary>重新生成派生文件 · 会写入仓库</summary>
+
+只运行目标文件对应的命令，每次写入后检查差异。生成技能文件前，先把 `--write` 换成 `--print` 预览，预览与写入使用相同的版本参数。生成器拒绝向符号链接输出，逐个替换文件。后续写入失败时，先前的变更可能已保留。
+
+**集合索引。** 这条命令的 `--json` **会写入** `aisp_list.json`。
+
+```bash
+python -B examples/aisp/aisp_list.py --json
+```
+
+**易经示例。** 以下命令分别重新生成技能介绍和兼容接口。
+
+```bash
+python -B tools/aisp_readme.py examples/aisp/yijing_aisp --write
+python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
+```
+
+常规重新生成会保留有效 `SKILL.md` 的版本策略。首次解析默认版本，或对默认管理的策略使用 `--refresh-executor-version` 时，会查询 PyPI。若最新的未撤回稳定版低于已保存的下限，刷新会停止。随仓示例的要求均为显式指定，刷新时会保留。确需更改时使用 `--executor-version-requirement` 明确指定。`--check` 和 `--check-all` 均可离线运行。
+
+</details>
+
+<details>
+<summary>运行测试和发布前检查 · 维护者</summary>
+
+使用干净的 Git 工作副本。在**仓库目录之外**创建隔离的 Python 环境，并安装 `jsonschema>=4` 和 `setuptools>=84.1.0`。发布脚本发现仓内有 `.venv`、`venv` 或 `env` 目录就会停止，即使 Git 已忽略这些目录。
+
+`[dev]` 只声明了模式测试依赖。完整 PowerShell 脚本要求运行归档测试，不会替你安装构建后端。详见[贡献指南](CONTRIBUTING_CN.md#文档检查)。
+
+运行前请审阅[脚本](scripts/release_check.ps1)。只做本地源码预检、不调用 Git 和测试时，使用 `pwsh -NoProfile -File scripts/release_check.ps1 -PrivacyOnly`。Windows 完整检查命令如下。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release_check.ps1
 ```
 
-使用 `-IncludePytest` 可额外运行 pytest 且不写入 `.pytest_cache/`；须先另行安装
-`pytest`；`[dev]` 元数据仅声明 `jsonschema`，不包含 pytest。
-`-RequireClean` 增加最终工作树检查，但不加该参数，封装脚本也会执行
-`git diff --check`。禁止 Git 时，不得运行该封装；仅单独运行获准的非 Git
-检查，并如实说明完整发布门未运行。
-
-下列共享参考命令不是封装/CI 的逐项展开：两者还检查 JSON 语法，封装额外扫描
-残留和私密路径，CI 则用 `git diff-tree --check --root -r HEAD` 检查已提交空白。
-精确步骤以 [`scripts/release_check.ps1`](scripts/release_check.ps1) 和
-[workflow](.github/workflows/validate.yml) 为准。
+追加 `-RequireClean` 可要求工作树干净。追加 `-IncludePytest` 前须另行安装 `pytest`。脚本在解析 JSON 前及测试结束后检查隐私和残留文件。需要单独执行部分检查时可用下列命令。
 
 ```bash
-python -B tools/aisp_validate.py examples/aisp
-python -B tools/aisp_validate.py --json examples/aisp/yijing_aisp
-python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json examples/aisp/stock_analysis_aisp
-python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json examples/aisp/aisp_creator_evolution_aisp
-python -B tools/aisp_check_runtime_trace.py examples/aisp/stock_analysis_aisp examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json
-python -B tools/aisp_check_runtime_trace.py examples/aisp/aisp_creator_evolution_aisp examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json
-python -B tools/aisp_hash.py --json examples/aisp/yijing_aisp
-python -B examples/aisp/aisp_list.py --check
-python -B tools/aisp_readme.py examples --check-all
-python -B tools/aisp_skill_md.py examples --check-all
-python -B tools/aisp_validate.py --strict-readme examples/aisp
-python -B tools/aisp_validate_agent_skill_bridge.py examples/aisp --strict-readme
+python -B -m unittest discover -s tests
 python -B tools/check_doc_sync.py --root .
 python -B tools/check_markdown_links.py --root .
+```
+
+```bash
 git diff --check
 git diff --exit-code
+git diff --cached --exit-code
 git status --porcelain=v1 --untracked-files=all
-python -B -m unittest discover -s tests
 ```
 
-`git diff --exit-code` 检查已跟踪文件漂移。最终 clean-tree 检查中，`git status --porcelain=v1 --untracked-files=all` 必须没有任何输出；它同时覆盖已跟踪漂移和未跟踪生成物。
+两条检查退出码的命令分别核对未暂存和已暂存的变更。还需通过 `git status` 检查未跟踪文件。干净的工作树不会输出状态行。[CI](.github/workflows/validate.yml) 还用 `git diff-tree --check --root -r HEAD` 检查提交中的空白错误。请记录跳过的检查。
 
-每条命令证明什么、哪些 warning 是预期信号、哪些场景必须提供 runtime evidence，见 [发布证据矩阵](docs/reference/release-evidence-matrix_CN.md)。在纯静态校验中，`AISP_W_R6_TOOLS_CONDITIONAL` 是 `enforced_by: tools` 的诚实边界信号，不是默认 failure。
+</details>
 
-只有在明确更新派生产物时才运行写入命令：
+<details>
+<summary>检查解包后的工具源码包</summary>
+
+[工具 wheel](tools/README.md) 安装参考工具和命令行入口，不含示例、仓库模式文件或执行器。工具源码分发包还包含可移植测试。解包后，在包含 `pyproject.toml` 的根目录运行下列命令。
 
 ```bash
-python -B examples/aisp/aisp_list.py --json
-python -B tools/aisp_readme.py examples/aisp/yijing_aisp --write
-python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
+python -B -m unittest discover -s tests -p test_conformance.py
 ```
 
-### 5. 通过接口或执行器运行
-
-在 Agent Skills 宿主中，按该宿主支持的技能发现方式提供目标技能目录，使用其生成式 `SKILL.md`。接口检查上述版本条件，再把同目录业务程序交给所配执行器。本仓库本身不是宿主插件或运行时安装器。
-
-直接调用 SoulRun 时，先满足声明的版本要求。在本仓库之外准备私有工作目录（下例使用同父目录下的 `../aisp-demo-run/`），把用户实际请求的可移动副本放入其中的 `message.txt`。在仓库根目录运行：
-
-```bash
-soulrun --aisp examples/aisp/yijing_aisp --soulrun-cache-dir ../aisp-demo-run/.soulrun_cache --user-message-file ../aisp-demo-run/message.txt --host-tool "agent=false"
-```
-
-`agent=false` 如实关闭了本例所不需要的子代理能力；不能用它把其它技能的 `agent` 节点压成 inline。运行记录可能含用户消息和模型回答，SoulRun 还可能把消息文件移入该场运行。须实际核对访问权限及忽略文件状态；`.gitignore` 不是访问控制，也不防止有意公开。CLI 输出是交给宿主/模型的本轮指令，退出 0 不代表业务已完成；完成须有运行结束记录和对应产物，停在确认门上也不等于同意。
-
-其它合规执行器通过自身支持的接口载入 `aisp.aisop.json`，执行 `user.content.aisop.main` 并遵守 `user.content.aisp_contract`。宿主不得自行解释执行或续跑业务程序。
-
-## 验证边界
-
-参考工具链是一致性门禁，不是信任 oracle。
-
-| 检查 | 证明什么 | 不证明什么 |
-|------|----------|------------|
-| 静态 validator | M1-M7 加静态 SE/EC 包检查 | 完整 runtime 行为或外部信任 |
-| Runtime trace checker | 已发布 v1 trace 的形状及部分 R 系列事件一致性检查 | 通用 schema 校验、完整运行期合规、独立认证事件真实或 trace 来源可信 |
-| 生成 README 检查 | 与 `aisp.aisop.json` 派生一致 | 技能安全、可信或 registry 认可 |
-| Hash 工具 | 可重算的本地完整性记录 | 安全性、背书或 provenance 本身 |
-| SKILL.md 生成/检查 | 文件存在、技能派生头部、固定引导正文、执行器配置与版本策略格式（M7）| 执行器认证、平台行为、安全、信任或执行完成 |
-| Bridge validator | 共享 M7，加头部/路径安全和原生包校验 | 运行期硬保证或执行完成 |
-
-缺失、旧版或漂移的 `SKILL.md` 均为 M7 failure，无 opt-out。核心与桥检查共用只读函数；通过只证明引导未改、格式正确，不认证执行器、信任、安全或执行完成。重新生成、执行器配置与版本策略与会话限制见规范 §20。
-
-`enforced_by: tools` 在纯静态模式下仍是条件性保证。`--strict-tools` 要求满足检查器的事件/provenance 证据条件，裸 `tool_enforcement: "hard"` 自报不足以通过。但满足这些条件并不独立认证证据来源，也不自动证明真实的硬执行；硬保证仍取决于运行时实际权限控制和可信的证据来源。
-
-工具能力产物在消费证据前也须通过 v1 有界形状检查，即使未启用 `--strict-tools`，
-畸形产物也会失败，而非降为 warning。README/SKILL.md 写入拒绝符号链接输出，
-并逐文件原子替换。批量预检不等于多文件事务；后续 I/O 失败可能保留明确报告的先前写入。
-
-类型、路径、资源模式及 trace 等检查细节见[验证器覆盖矩阵（英文）](docs/reference/validator-coverage.md)。
-哈希输出保护与证据格式见[Registry 与 Runtime 产物（英文）](docs/reference/registry-runtime-artifacts.md)；
-warning 处理与发布要求见[发布证据矩阵](docs/reference/release-evidence-matrix_CN.md)。
-这些有界检查不是沙箱，也不证明完整的运行期强制。
-
-## 示例
-
-以下示例包含必需的生成式接口；版本策略是具体查询快照，不是协议永久最低版本。离线合规不能替代真实宿主验收或发布授权。
-
-### 原生 AISP 示例
-
-| # | 技能 | 风险 | 演示内容 |
-|---|------|:----:|---------|
-| 1 | [`yijing_aisp/`](examples/aisp/yijing_aisp/) | **low** | 单技能只读占卜；确定性图；`enforced_by -> sys.assert`；必需的同目录 `SKILL.md` 兼容接口 |
-| 2 | [`stock_analysis_aisp/`](examples/aisp/stock_analysis_aisp/) | **medium** | 股票分析示例；声明式 data/script/eval 资源；示例本地 trace 夹具用于检验严格证据检查，不独立认证真实运行期硬执行；必需的同目录 `SKILL.md` 兼容接口 |
-| 3 | [`aisp_creator_evolution_aisp/`](examples/aisp/aisp_creator_evolution_aisp/) | **medium** | AISP 创建/进化/转换 meta-skill；严格候选校验；必需的同目录 `SKILL.md` 兼容接口 |
-
-### AISP Creator / Evolution 示例
-
-本仓库包含一个原生 AISP creator/evolution 示例：[`examples/aisp/aisp_creator_evolution_aisp/`](examples/aisp/aisp_creator_evolution_aisp/)。它演示如何用一个 AISP 技能辅助创建、进化、研究、验证和审查其它原生 AISP 技能，同时保持在 AISP 技能包模型内。该示例内置 specification 快照、schemas、reference tools、templates 和可回放 eval 证据，便于离线审查。
-
-creator 是示例技能，不是信任机构，也不是生产 runtime。它内置的 snapshots 与 manifests 只提供本地参考和完整性证据，不证明上游信任、freshness 或 registry 认可。由它生成或进化的技能仍必须通过 reference validators、必需接口及 README 派生一致性检查、人工审查门，以及发布方要求的外部 provenance / registry 检查。本地校验或回放夹具不代表每种创建/进化流程都已通过真实模型测试。
-
-发现演练与 `aisp/` 目录契约见 [`examples/README.md`](examples/README.md)。
-
-Creator 候选发布门包含可执行脚本回归，不只是只读检查。静态/证据预检失败时
-跳过回放，回放出现非预期失败时停止，并保留参考验证器的 warning。
-须先审查、信任工具与用例命令并使用隔离宿主；`shell=False` 不等于沙箱或禁网保证。
+</details>
 
 ## 文档
 
-| 文档 | 说明 |
-|------|------|
-| [AISP 协议规范](specification/AISP_Protocol_cn.md) / [English](specification/AISP_Protocol.md) | 完整协议规范 |
-| [一致性标准](specification/standards/) | 可机器核验的 M / R / SE / EC 一致性规则 |
-| [一致性检查指南](docs/guides/conformance-walkthrough_CN.md) / [English](docs/guides/conformance-walkthrough.md) | 如何运行并解读 validator 输出 |
-| [发布证据矩阵](docs/reference/release-evidence-matrix_CN.md) / [English](docs/reference/release-evidence-matrix.md) | 发布检查清单、证据层级、预期 warning 和信任边界 |
-| [验证器覆盖（英文）](docs/reference/validator-coverage.md) | 参考工具的静态、trace 证据与 bridge 检查覆盖范围 |
-| [生成式技能 README（英文）](docs/reference/generated-readme.md) | 单技能 README 的生成、检查与信任边界 |
-| [Agent Skills 接口（英文）](docs/topics/interoperability-with-agent-skills.md) | 必需的 SKILL.md、版本条件、重新生成与宿主边界 |
-| [Registry 与 Runtime 产物（英文）](docs/reference/registry-runtime-artifacts.md) | Runtime trace、registry manifest 与工具能力 schema |
-| [快照发布流程（英文）](docs/guides/snapshot-release-workflow.md) | 刷新 creator 内嵌快照与发布 metadata 的流程 |
-| [aisp.proto](specification/aisp.proto) | 技能发现与一致性服务的 Proto3 schema |
-| [主题](docs/topics/) | 概念指南：Axiom 0、技能合同、安全模型、enforced_by、资源、生命周期 |
-| [指南](docs/guides/) | 分步教程：入门、第一个技能、发现、一致性 |
-| [参考](docs/reference/) | 字段参考、文法、术语表、错误码和威胁分类 |
-| [ADR](adrs/) | 架构决策记录 |
-| [CHANGELOG](CHANGELOG.md) | 版本历史 |
+AISP V1.0.0 以[英文规范](specification/AISP_Protocol.md)为准，另有[中文译本](specification/AISP_Protocol_cn.md)。可通过[规范导读](docs/specification.md)查找条文、数据模式和服务定义。
+
+| 任务 | 参考资料 |
+|---|---|
+| 发现和检查技能 | [示例集合](examples/README.md) · [一致性检查指南](docs/guides/conformance-walkthrough_CN.md) |
+| 实现或校验技能包 | [一致性标准](specification/standards/) · [数据模式](schemas/) · [Protocol Buffers](specification/aisp.proto) · [校验器覆盖范围](docs/reference/validator-coverage.md) |
+| 生成接口 | [技能 README](docs/reference/generated-readme.md) · [接入 Agent Skills](docs/topics/interoperability-with-agent-skills.md) |
+| 审查和分发 | [发布证据](docs/reference/release-evidence-matrix_CN.md) · [注册中心与运行时产物](docs/reference/registry-runtime-artifacts.md) · [快照更新流程](docs/guides/snapshot-release-workflow.md) |
+| 浏览仓库 | [工具](tools/) · [测试](tests/) · [指南](docs/guides/) · [主题](docs/topics/) · [参考](docs/reference/) · [决策记录](adrs/) · [变更记录](CHANGELOG.md) |
 
 ## AIXP Labs [aixp.dev](https://aixp.dev)
 

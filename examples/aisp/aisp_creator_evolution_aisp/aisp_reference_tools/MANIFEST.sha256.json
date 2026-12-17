@@ -1,7 +1,7 @@
 {
   "manifest_version": "1.0",
   "directory": "aisp_reference_tools",
-  "snapshot_date": "2026-11-14",
+  "snapshot_date": "2026-12-17",
   "source_url": "https://github.com/AIXP-Labs/AISP/tree/main/tools",
   "source_commit": "uncommitted-working-tree",
   "snapshot_state": "working_tree_revision",
@@ -15,44 +15,49 @@
       "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
     },
     {
+      "path": "_aisop_reference.py",
+      "bytes": 89131,
+      "sha256": "aa2c0aa179c2aa0290b8ad714e2af074f2ca4df780a41aded97b894c0e07eaf9"
+    },
+    {
       "path": "aisp_check_runtime_trace.py",
-      "bytes": 13296,
-      "sha256": "bc345527d264136fcbb3764e584e296116b1601cec044321a13f7f9fc2b2ad01"
+      "bytes": 16590,
+      "sha256": "7d6ee761a15e9961a88f4c5b16cfaeb3ac4e919c0544a8bc9512f5e092b7f603"
     },
     {
       "path": "aisp_hash.py",
-      "bytes": 9874,
-      "sha256": "ba7f81e74a4801d765e31bdda694c8a45044d4a64ae047e4a56e5e2c99c17a2d"
+      "bytes": 11679,
+      "sha256": "b4aa61311760f5caec9185829bfb2f0760fe330cf485dddfe9083c177be9c2f3"
     },
     {
       "path": "aisp_readme.py",
-      "bytes": 13027,
-      "sha256": "78d11506c7c2f4c216ab16e1c7e09e6472ddf760a664c11e93e79dfb56b63254"
+      "bytes": 12449,
+      "sha256": "08605ba17c79e7613a339b0d9461cc62a9ac6f9b7c1bee0528ae4bf2b0f97214"
     },
     {
       "path": "aisp_skill_md.py",
-      "bytes": 31333,
-      "sha256": "defc7da507bf607ae0f9ebc0fb608602fc42a2458b18f2555292ec6a94f724ff"
+      "bytes": 43820,
+      "sha256": "4c06dbe1bddc43352b2d8ca07aedf0a1d249238e6b6b712a802b7db622a01882"
     },
     {
       "path": "aisp_validate_agent_skill_bridge.py",
-      "bytes": 18147,
-      "sha256": "c590b57bce975741fbf740889594feba53d34f95122dd301f91751a4dfa246d0"
+      "bytes": 17663,
+      "sha256": "46657353f755b8330ad334adf695b60fd98463c456f787a62709fc7e5b3d6839"
     },
     {
       "path": "aisp_validate.py",
-      "bytes": 61435,
-      "sha256": "4b783569076ed9c6f8c299fe4b1a2a7dd8d849069eb0b25c493364c0138a7eb8"
+      "bytes": 72925,
+      "sha256": "804e68658919249c79430319926b2d1d47dedf639c32c1e22ffbd6639380403f"
     },
     {
       "path": "check_doc_sync.py",
-      "bytes": 17583,
-      "sha256": "640ff82017fea3f52dc7e377718edb7cf096e35e45453b861bfb104d06118a69"
+      "bytes": 17628,
+      "sha256": "6c704a72263607839fd98bd024e63f3cfaea6f08e56ebcdccf089c953c6e480a"
     },
     {
       "path": "check_markdown_links.py",
-      "bytes": 8746,
-      "sha256": "353c3b214c4cb3c2b703b9b4822867621a42dd035a3924bca0f65036a6aa4aee"
+      "bytes": 10659,
+      "sha256": "dd7199166d7cdea989ca0d5350b992183ccb49a76a487e0a4783d1991b2dab96"
     }
   ]
 }

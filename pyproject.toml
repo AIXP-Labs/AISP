@@ -8,15 +8,19 @@ include-package-data = false
 
 [project]
 name = "aisp-protocol-tools"
+readme = "tools/README.md"
 version = "1.0.0"
 description = "Zero-dependency validation tooling for the AISP protocol repository."
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 
-# Runtime tools are zero-dependency; jsonschema is only needed to exercise the
+# Static tools require only the standard library. Tests use jsonschema for the
 # contract and machine-artifact JSON Schemas in the test suite.
 [project.optional-dependencies]
 dev = ["jsonschema>=4"]
+# Optional executor for the bundled skills. Static tools work without it.
+soulrun = ["soulrun>=1.0.4"]
 
 [project.scripts]
 aisp-validate = "tools.aisp_validate:main"

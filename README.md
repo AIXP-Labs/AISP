@@ -8,320 +8,328 @@
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.11-blue.svg)](pyproject.toml)
 [![Axiom 0](https://img.shields.io/badge/Axiom_0-Human_Sovereignty_and_Wellbeing-orange.svg)](GOVERNANCE.md)
 
-**AISP packages executable, governable, distributable AI skills as self-contained skill folders.**
+**AISP defines a package format for AI skills.** Each skill has its own directory that you can inspect and share. The [AISOP V1.0.0](https://aisop.dev) program and its contract live in `aisp.aisop.json`. The contract says when to use the skill, which rules must hold and which files it needs. A host that supports [Agent Skills](https://agentskills.io/specification) uses the generated `SKILL.md` to discover the skill and hand it to an executor.
 
-AISP is an executable, governable skill package built on AISOP and bridged to agent platforms through the Agent Skills standard.
+**Tutorials** · [Build a reading card](docs/guides/first-aisp-skill.md) · [Turn a meeting minutes workflow into a skill](docs/guides/convert-a-skill.md) · [Run Yijing and verify the result](docs/guides/run-your-first-skill.md)
 
-> **AISP V1.0.0 protocol revision:** the required M7 interfaces and version-gated bootstrap are implemented. SoulRun is the replaceable default, not a protocol dependency. Local conformance checks do not certify all runtime guarantees, external copies, or publication readiness. See the [release evidence requirements](docs/reference/release-evidence-matrix.md).
-
-[Specification](specification/AISP_Protocol.md) | [Quick Start](#quick-start) | [Examples](#examples) | [Release Evidence](docs/reference/release-evidence-matrix.md) | [Validator Coverage](docs/reference/validator-coverage.md) | [AIXP Labs](#aixp-labs-aixpdev)
-
-| Fact | Value |
-|------|-------|
-| Protocol | AISP V1.0.0 |
-| Full name | AI Skill Protocol |
-| Authority | [aisp.dev](https://aisp.dev) |
-| Execution layer | [aisop.dev](https://aisop.dev) |
-| Default executor (replaceable) | SoulRun (`soulrun.dev`) |
-| Foundational axiom | Human Sovereignty and Wellbeing |
-
-## What is AISP?
-
-AISP defines the **skill-package layer** for AI. While [Agent Skills](https://agentskills.io/specification) (`SKILL.md`) describe a skill as prose plus progressive disclosure, AISP addresses a different problem: how to package a skill as a **real executable program** with a machine-checkable contract, declared resources, validation rules, and a distribution lifecycle.
-
-A native AISP skill is a folder `aisp/<id>_aisp/` containing the fixed-name AISOP program `aisp.aisop.json`, the required generated `SKILL.md` interface, and its declared resources. A generated `README.md` introduces the package (recommended normally, required by the strict/release profile). The skill contract is `user.content.aisp_contract`, a real JSON object inside the program, not another file. Generation, evolution, and distribution use external tooling of the author's choice.
-
-**Core philosophy**: hard guarantees are enforced, not hinted. Red lines bind to real mechanisms through `non_negotiable.enforced_by -> sys.*`, `aisop.main`, or restricted tools. Trust is never self-declared.
-
-**Complementary, not a replacement**: the business definition stays in `aisp.aisop.json`; every conformant package MUST contain a generated same-folder `SKILL.md` compatibility interface (M7). The fixed bootstrap delegates to a conforming executor, SoulRun by default. Without one, stop; do not execute or continue the program yourself. Executor-mediated reads and user-requested review are allowed.
-
-## Repository Scope
-
-| This repository contains | Purpose |
-|--------------------------|---------|
-| `specification/` | The normative protocol specification, conformance standards, and Proto schema |
-| `schemas/` | JSON Schemas for contracts, runtime traces, registry manifests, and tool capabilities |
-| `tools/` | Zero-dependency reference validators, hash tools, README/SKILL.md generators, and bridge checker |
-| `examples/aisp/` | Native AISP skill packages used for examples and validation |
-| `docs/` | Guides, references, ADRs, lifecycle notes, and trust-boundary documentation |
-| `tests/` | Regression tests and invalid/valid fixtures |
-
-This repository does **not** bundle a production AISOP runtime, registry service, or trust authority. You can read, discover, validate, hash, and inspect skills here. To execute a skill, use an AISOP-compatible runtime that honors AISP's runtime rules.
-
-## Key Features
-
-- **Executable Skill IR** — the skill body is a legal AISOP V1.0.0 program (`aisop.main`, `functions`, `sys.*`), not prose instructions.
-- **Contract in the User Message** — `user.content.aisp_contract` is a real JSON object that the model reads directly this turn.
-- **Policy-as-Code Red Lines** — `non_negotiable.enforced_by` binds rules to real mechanisms; only runtime-enforced mechanisms are hard guarantees.
-- **Folder-per-Skill** — one skill is one self-contained folder; folder name equals `id` and ends with `_aisp`.
-- **Runtime-Independent Discovery** — `aisp_list.json`, `aisp_list.py`, and folder globbing let agents discover skills without executing a runtime.
-- **Two Tiers** — Tier A holds executable structure and operations; Tier S holds invocation, red lines, discovery, risk, and resource inventory.
-- **Machine-Checkable Conformance** — M/R/SE/EC rule families make package, runtime, security, and ecosystem expectations explicit.
-- **Required `SKILL.md` Compatibility Interface** — M7 checks existence, the skill-derived name/description/license and the fixed executor-only bootstrap. Five launch strings and one frozen version policy may vary; these are configuration values, not separate bootstrap flows. Business logic stays in the AISP program.
-- **Axiom 0 Enforcement** — every skill inherits Human Sovereignty and Wellbeing; `sys.io.confirm` remains forced-blocking.
-
-## Protocol Stack
-
-```text
-Application layer
-      |
-AISP  - skill-package layer (this protocol)
-      |
-AISOP - execution layer (.aisop.json flow programs)
-      |
-Conforming AISP/AISOP executor (SoulRun by default; replaceable)
-```
-
-AISP packages an AISOP program into a discoverable, invocable, governable, distributable skill unit. It builds on AISOP for execution and does not redefine the engine. Each layer independently upholds Axiom 0.
-
-## How Skills Run
-
-There is **one bootstrap flow and one core decision**: does the configured executor's installed package version satisfy the frozen `executor_version_policy.requirement`?
-
-| Version state | Action |
-|---|---|
-| Satisfies `>=X.Y.Z` or `==X.Y.Z` | Run through the executor directly, without an installation/upgrade question. |
-| Proven absent or does not satisfy the requirement | Ask whether to install a matching version. Only after consent, install, recheck the same condition, and run if it now matches. |
-
-Refusal, installation failure, or a failed/mismatching recheck means stop. Unknown version output, permission denial and timeouts are probe errors, not proof of absence; stop rather than reinstall. An exact `==` pin requires that exact version, including explicit consent for a downgrade.
-
-Default SoulRun bounds resolve to a concrete latest-stable snapshot at first generation or explicit refresh. Ordinary regeneration preserves the frozen bound; runtime version checks do not query latest. Explicit constraints take precedence. The checked-in examples currently use `>=1.0.1`; this is not a permanent protocol minimum or a claim about today's latest release. Installation may access a package source only after consent. Business confirmation gates remain mandatory after version acceptance.
+[Quick start](#quick-start) · [Examples](#examples) · [Package layout](#what-is-aisp) · [Run a skill](#how-skills-run) · [Repository checks](#repository-checks) · [Specification](specification/AISP_Protocol.md) · [AIXP Labs](#aixp-labs-aixpdev)
 
 ## Quick Start
 
-Prerequisite for the reference tools: Python 3.11 or newer. Run the scripts
-directly from this checkout; they use only the standard library and do not
-require installing this repository.
-
-For test dependencies, optional developer installation and packaging, see
-[Contributing](CONTRIBUTING.md#documentation-checks). The tools-only wheel does
-not include examples, schemas or an executor.
-
-Ignore rules do not sanitize tracked files, history or archives. Review outputs
-before sharing; see [Repository Hygiene](SECURITY.md#repository-hygiene).
-Installation or a passing check does not authorize publication.
-
-### 1. Inspect the package shape
-
-Normative AISP packages use this shape:
-
-```text
-aisp/
-└── yijing_aisp/            # folder name == id, MUST end with _aisp
-    ├── README.md           # generated introduction; SHOULD, required by strict/release
-    ├── SKILL.md            # MUST: generated Agent Skills compatibility interface
-    ├── aisp.aisop.json     # fixed filename; the skill body
-    └── data/
-        ├── hexagrams.json
-        └── interpretation_guide.md
-```
-
-In this repository, example packages live under `examples/aisp/`:
-
-```text
-examples/aisp/
-├── README.md
-├── aisp_list.json
-├── aisp_list.py
-├── _shared/
-├── yijing_aisp/
-├── stock_analysis_aisp/
-└── aisp_creator_evolution_aisp/
-```
-
-### 2. Read the contract excerpt
-
-The complete example is [`examples/aisp/yijing_aisp/aisp.aisop.json`](examples/aisp/yijing_aisp/aisp.aisop.json). Its contract lives in the user message:
-
-```json
-{
-  "role": "user",
-  "content": {
-    "instruction": "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main",
-    "aisp_contract": {
-      "profile": "aisp.skill.v1",
-      "invocation": {
-        "mode": "auto_or_manual",
-        "when_to_use": ["..."],
-        "when_not_to_use": ["..."]
-      },
-      "non_negotiable": [
-        { "rule": "...", "enforced_by": "interpret.step1:sys.assert" }
-      ],
-      "discovery": { "category": "culture", "tags": ["..."] },
-      "risk_level": "low",
-      "resources": [
-        { "id": "hexagrams", "path": "data/hexagrams.json", "kind": "data", "mode": "read_only" }
-      ]
-    }
-  }
-}
-```
-
-### 3. Discover example skills
+Check the [Yijing skill](examples/aisp/yijing_aisp/) from the root of a trusted checkout with **Python 3.11+**. The validator runs offline using only the standard library. No installation, executor, model or API key is needed.
 
 ```bash
-# Read the generated index safely; no scripts are executed.
-python -B -m json.tool examples/aisp/aisp_list.json
-
-# Regenerate the index by scanning the example skill folders.
-python -B examples/aisp/aisp_list.py --json
+python -B tools/aisp_validate.py --strict-readme examples/aisp/yijing_aisp
 ```
 
-The skill folder is the source of truth. `aisp_list.py` is the generator, and `aisp_list.json` is a cache.
+Expect `PASS`, the package path and `(0 fail, 0 warn)`. The validator checks the program, declared resources and generated interface. `--strict-readme` also requires the generated skill README to match. This command leaves the files unchanged and performs no cast.
 
-### 4. Validate before execution
+**A skill with zero warnings can still execute code.** Yijing runs Python in `cast.step1` when you execute the skill. You can [inspect that step](examples/aisp/yijing_aisp/aisp.aisop.json) before deciding whether to run it.
 
-Minimum local check:
+If the check fails, look up the [diagnostic code](docs/reference/error-codes.md). After it passes, see [what still needs verification](#validation-boundaries).
+
+## Examples
+
+| Skill | Skill version | Risk | What it does and what to review |
+|---|---|---|---|
+| [Yijing](examples/aisp/yijing_aisp/) | 1.0.1 | **low** | Casts at random and looks up the primary and changed hexagrams in a 64-hexagram table. All functions run in the current context. |
+| [Stock analysis](examples/aisp/stock_analysis_aisp/) | 2.0.0 | **medium** | A Python script reads eight fictional EXMP closing prices as CSV on standard input with `--sample`. The `analyze` function requires a sub-agent. |
+| [Creator](examples/aisp/aisp_creator_evolution_aisp/) | 1.1.0 | **high** | Creates, converts or revises a skill. It uses sub-agents, validates a private draft and asks for approval before delivery. |
+
+All three use AISP V1.0.0. The skill version and executor requirement are separate from the protocol version.
+
+### Check the collection
 
 ```bash
 python -B tools/aisp_validate.py examples/aisp
+```
+
+Expect `(0 fail, 4 warn)`. The stock and Creator contracts each bind a rule to `tools`, so each produces both warnings below. Yijing also declares tools, but none of its rules uses that binding.
+
+| Warning | What to verify |
+|---|---|
+| `AISP_W_M4_BROAD_TOOL` | A shell or code tool can do more than its name suggests. Inspect the actual operations. |
+| `AISP_W_R6_TOOLS_CONDITIONAL` | A tool list limits execution only if the runtime withholds unlisted tools. |
+
+If a warning changes, check which skill produced it. For a generated-file mismatch, inspect the program, declared files and stored launcher settings before [regenerating anything](#repository-checks).
+
+By default, warnings alone leave the exit code at `0`. Add `--warnings-fail` to return `1` on warnings even if the report still says `PASS`.
+
+<details>
+<summary>Creator · Review a draft, replay tests and approve delivery</summary>
+
+Review the bundled tools, test commands and [candidate checker](examples/aisp/aisp_creator_evolution_aisp/scripts/check_generated_candidate.py) first. Pass the draft directory as the positional argument, its absolute parent as `--workspace` and the Creator skill directory as `--creator-root`.
+
+- **Replay.** For executable scripts, supply `--replay-workspace` with the absolute path of an existing, empty, private directory authorized by the host. Keep it apart from the draft workspace, Creator and the delivery destination. Omit it for drafts without scripts. Use an isolated environment. `shell=False` provides no filesystem or network isolation. Failed static or evidence checks prevent replay. Unexpected replay failures stop the check.
+- **Delivery.** A new skill requires approval and an unused destination. Replacement requires separate approval of the exact changes and verified backups. Delete only files listed and approved for deletion whose original hashes still match. Publication requires its own decision.
+
+See [Creator’s review instructions](examples/aisp/aisp_creator_evolution_aisp/README_CN.md) and the [snapshot workflow](docs/guides/snapshot-release-workflow.md). Verify the origin and revision of bundled snapshots separately.
+
+</details>
+
+## What is AISP?
+
+A native skill occupies one folder. In [Yijing](examples/aisp/yijing_aisp/), the folder name `yijing_aisp` matches `system.content.id`. Keep the `_aisp` suffix even though `SKILL.md` declares `name: "yijing"`. If the host requires both names to match, [check compatibility](docs/topics/interoperability-with-agent-skills.md#required-interface) before installation. Renaming the folder alone breaks the AISP identity check.
+
+```text
+yijing_aisp/
+├── aisp.aisop.json
+├── SKILL.md
+├── README.md
+└── data/
+    ├── hexagrams.json
+    └── interpretation_guide.md
+```
+
+| File | Role |
+|---|---|
+| [`aisp.aisop.json`](examples/aisp/yijing_aisp/aisp.aisop.json) | Required program. Tier A defines the flow, functions and operations. The contract tier (Tier S) is at `user.content.aisp_contract`. |
+| [`SKILL.md`](examples/aisp/yijing_aisp/SKILL.md) | Required generated interface in the same folder (M7). It handles discovery and executor handoff. Keep business steps in the program. |
+| [`README.md`](examples/aisp/yijing_aisp/README.md) | Recommended generated introduction. The reference check requires it with `--strict-readme`. |
+| [`data/`](examples/aisp/yijing_aisp/data/) | Two files declared as `read_only`. Each skill chooses its own resource layout. |
+
+A collection registers skills under `aisp/<id>/`. It can also provide files in `aisp/_shared/`. Before distributing a skill alone, copy its shared resources into the skill, switch their scope to `skill` and update paths, references and digests (§13).
+
+### Follow one rule from contract to output
+
+Open the second message in the [program](examples/aisp/yijing_aisp/aisp.aisop.json). Its `aisp_contract` uses profile `aisp.skill.v1`. Here is one rule from `non_negotiable`.
+
+```json
+{
+  "rule": "Do not interpret without a cast hexagram.",
+  "enforced_by": "interpret.step1:sys.assert"
+}
+```
+
+| Question | Where to check |
+|---|---|
+| What does the rule test? | The validator resolves `interpret.step1:sys.assert` to a reachable step. The assertion tests only `hexagram != null`. |
+| Did the lookup succeed? | In `cast.step3`, verify both keys and both names against [the table](examples/aisp/yijing_aisp/data/hexagrams.json). Stop before interpretation if a key is missing or a name is missing or blank. A non-null object alone cannot prove the lookup. |
+| What reached the user? | `interpret.step4` checks the exact disclaimer. Compare the delivered text with the checked `reading.summary` and `reading.disclaimer`. Preserve both verbatim with one blank line between them. The reading must end with the following line. |
+
+> For reflection only, not deterministic prediction.
+
+[§10](specification/AISP_Protocol.md#10-non_negotiable--enforced_by) permits four forms of `non_negotiable[].enforced_by`. A step binding names `<node>.stepN:sys.assert` or `<node>.stepN:sys.io.confirm`. The `aisop.main` binding checks that the graph exists. The `tools` binding requires a restricted allow-list and depends on actual enforcement.
+
+## How Skills Run
+
+**Check the request before launching.** Read the full [invocation conditions](specification/AISP_Protocol.md#9-invocation) in the program. A matching `when_not_to_use` condition rules out the skill even if the user names it. Ask if uncertain. Yijing needs a question and excludes medical, legal or financial decisions requiring professional advice.
+
+Before any command, the host reads `SKILL.md` and independently verifies the actual launcher, module and environment. The bundled skills use [SoulRun](https://pypi.org/project/soulrun/1.0.4/) by default and require `soulrun>=1.0.4` for that launcher. Other conforming executors need their own commands and explicit version policy. If no conforming executor is available, stop. The host must not perform the skill itself.
+
+### Set up SoulRun manually
+
+Use the host’s Python 3.11+ environment. Only run the install command in a new environment or for an intentional upgrade. If the installed package already meets the requirement, skip to the version check. Keep the original environment and cache for unfinished runs.
+
+```bash
+python -m pip install --upgrade "soulrun>=1.0.4"
+```
+
+Then check the installed package and local engine.
+
+```bash
+soulrun --version
+soulrun --verify-engine
+```
+
+| Check | Expected output with SoulRun 1.0.4 |
+|---|---|
+| `soulrun --version` | `soulrun 1.0.4 (engine 1.0.4)` |
+| `soulrun --verify-engine` | `engine 1.0.4: unchanged` |
+
+Compare the **package version** with the skill’s requirement. Later versions may print different values. Engine verification compares local files with their manifest. Stop if the version is unclear, the engine has changed or the host uses a different environment.
+
+<details>
+<summary>When the host proposes an installation or upgrade</summary>
+
+| Installed version vs. `executor_version_policy.requirement` | Host action |
+|---|---|
+| Satisfies `>=X.Y.Z` or `==X.Y.Z` | Use that executor without asking to install it. Keep all business confirmations in force. |
+| Confirmed absent or version mismatch | For `>=` propose the latest stable release satisfying the bound. For `==` propose the exact release and disclose any downgrade. |
+| Unusable executor, unknown output, timeout, permission denial or other probe error | Stop. A failed probe or failed run cannot justify reinstalling. |
+
+**Installation consent** · [§20.1](specification/AISP_Protocol.md#201-executor-configuration-and-execution)
+
+1. Before asking for consent, verify and show the installed version or confirmed absence, frozen requirement, exact target release, destination environment, operation and full command. For a version range, obtain independent evidence that the command can select only that release in that environment.
+2. Ask `Apply the executor installation plan shown above?` Only `install` for this plan authorizes installation. Stop on `do_not_install`, refusal, missing consent or expiry. Installation never authorizes a business action.
+3. Immediately before installation, recheck the command, target release and environment. If anything changed, stop and verify the new plan, show it and obtain fresh consent.
+4. After a successful installation, run the skill only after verifying that the installed version matches the approved release and satisfies the frozen requirement. If installation or upgrade fails, do not run the skill. Repeat the version check and report whether any previously installed executor still works.
+
+</details>
+
+### Try Yijing on a verified host
+
+Give the host the absolute path to [`yijing_aisp/`](examples/aisp/yijing_aisp/) and a fresh private working folder outside the checkout. Review the program, casting code, data files and launcher first. Use a fictional request for this trial.
+
+> Run yijing_aisp and cast an I Ching reading for this question. What could I reflect on when planning a reading group?
+
+Verify the cast, lookup and [delivered reading](#follow-one-rule-from-contract-to-output). Record how execution ended separately from what reached the user. Exit code `0` or a pending question alone proves neither approval nor completion. See the [first-run guide](docs/guides/run-your-first-skill.md).
+
+<details>
+<summary>Command for a host without sub-agents · starts a run and may write local files</summary>
+
+Start in the private working folder next to the checkout, assumed here to be named `AISP-Protocol`. Save a disposable UTF-8 copy of the request above as `message.txt` there. Use only one active conversation in the default scope for a given project and runtime directory, including while awaiting an answer ([§4.2](specification/AISP_Protocol.md#42-runtime-conformance)).
+
+```bash
+soulrun --aisp ../AISP-Protocol/examples/aisp/yijing_aisp --soulrun-cache-dir .soulrun_cache --user-message-file message.txt --host-tool "agent=false"
+```
+
+- Adapt the checkout path and declare the host’s actual capabilities. Use `agent=true` if it can launch sub-agents. Yijing runs inline. A function marked `execute_mode: "agent"` requires independent dispatch. Never fall back to inline execution.
+- SoulRun may move the message file and cache requests and responses. Repository ignore rules do not protect this folder. If the request forbids bookkeeping writes, verify that the host can honor it before starting.
+- The CLI may return instructions for the next turn. Follow the host workflow without restarting the cast.
+
+</details>
+
+## Validation Boundaries
+
+| Evidence | What it supports | What remains to check |
+|---|---|---|
+| Static validation | M1–M7 and selected security and collection rules | Actual execution and delivery under R1–R8 |
+| Generated files | README derivation, interface header, fixed bootstrap, five launch strings and frozen version policy | The installed executor, host capabilities and command behavior |
+| Runtime trace | The v1 record shape and selected event relationships | Whether events occurred and the evidence comes from a trusted source |
+| Hashes | Whether covered inputs match recorded bytes or canonical values | Origin, trust and files outside the digest scope |
+
+The executor runs `user.content.aisop.main` under [R1–R8](specification/AISP_Protocol.md#42-runtime-conformance). Check these details on the actual build.
+
+- The executor must give each working context, including every sub-agent, the original entry and complete, unchanged contract before its first step. When passing a reference, it must verify that the context has read the material. Keep the contract available through the final answer. Reject an invalid AISP entry or contract without falling back to plain AISOP.
+- Axiom 0 protects human sovereignty and wellbeing. Run the required assertions and wait at `sys.io.confirm`. Match the answer to the current question and action. Free text supplies input only. Declining an optional save skips the write. On Stop, begin no further steps and account for actions already completed or in progress.
+
+A missing, obsolete or inconsistent `SKILL.md` fails M7. The bridge validator also checks paths and the native package. Verify the launcher and all arguments independently before running commands.
+
+## Repository Checks
+
+Run these commands from the checkout root unless a section specifies another directory. Review local paths and outputs before sharing them. Ignore rules cannot sanitize tracked files, history or archives. See [repository hygiene](SECURITY.md#repository-hygiene).
+
+<details>
+<summary>Inspect discovery, generated files and local hashes · read only</summary>
+
+Read the index as data first. Review `aisp_list.py` before executing it. The script scans skill folders, which remain authoritative. The final index check should report `3 AISP skill(s).` and `aisp_list.json ok`.
+
+```bash
+python -B -m json.tool examples/aisp/aisp_list.json
+python -B examples/aisp/aisp_list.py --check
+```
+
+EC1 requires a collection README. Each missing discovery file (`aisp_list.py` or `aisp_list.json`) produces a warning. Checking a single package skips EC1. Running the separate index check above fails for a missing or stale index. Keep the JSON private when it includes `internal_only` entries, even if they are absent from the printed list.
+
+```bash
+python -B tools/aisp_validate.py --json examples/aisp/yijing_aisp
+python -B tools/aisp_hash.py --json examples/aisp/yijing_aisp
 python -B tools/aisp_readme.py examples --check-all
 python -B tools/aisp_skill_md.py examples --check-all
+python -B tools/aisp_validate.py --strict-readme examples/aisp
 python -B tools/aisp_validate_agent_skill_bridge.py examples/aisp --strict-readme
 ```
 
-Full release-style gate:
+The two JSON commands answer different questions.
+
+| Command | What to read |
+|---|---|
+| `aisp_validate.py --json` | In `reports[0]`, expect `conformant: true`, `fail_count: 0` and `warning_count: 0` for Yijing. Review `results` for individual checks. |
+| `aisp_hash.py --json` | Manifest 1.1 records digests for the program, the contract and the declared resources. Compare `SKILL.md` and any other files outside that scope separately. |
+
+The [manifest](docs/reference/registry-runtime-artifacts.md) hashes program JSON with sorted keys. Matching hashes cannot establish identical source bytes or JSON Flow entry order. Resource files are hashed byte for byte. Editing a declared document such as [Creator’s Chinese guide](examples/aisp/aisp_creator_evolution_aisp/README_CN.md) changes the resource digest. Regenerate and check the [skill README](docs/reference/generated-readme.md) after that edit.
+
+</details>
+
+<details>
+<summary>Check tool permissions with traces and capability records · offline</summary>
+
+For `enforced_by: tools`, `--strict-tools` accepts either of these forms of evidence.
+
+- A conforming trace from a single run with `tool_enforcement: "hard"` at the top level and matching `hard` enforcement events covering every declared tool.
+- A capability record with provenance and `hard` enforcement for every declared tool.
+
+When both are supplied, a complete capability record can fill coverage gaps. It cannot override a failed or conflicting trace, an advisory declaration or `advisory` or `unknown` events for a declared tool. A top-level `hard` declaration alone is insufficient. Malformed capability records fail even without strict mode. Passing these fixtures cannot certify a live executor or authorize execution or publication.
+
+The first two commands use `hard-pass.json` for each skill. The third checks the stock example using a separate capability record. Each strict check retains the broad-tool warning. The last two commands check the traces themselves.
+
+```bash
+python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json examples/aisp/stock_analysis_aisp
+python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json examples/aisp/aisp_creator_evolution_aisp
+python -B tools/aisp_validate.py --strict-tools --tool-capabilities tests/fixtures/tool_capabilities/hard_tools.json examples/aisp/stock_analysis_aisp
+python -B tools/aisp_check_runtime_trace.py examples/aisp/stock_analysis_aisp examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json
+python -B tools/aisp_check_runtime_trace.py examples/aisp/aisp_creator_evolution_aisp examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json
+```
+
+</details>
+
+<details>
+<summary>Regenerate derived files · writes to the checkout</summary>
+
+Run only the command for the file you intend to update. Inspect the diff after each write. For a skill file, first replace `--write` with `--print` to preview the result with the same version options. The generators reject symbolic-link outputs and replace files individually. Earlier changes may remain if a later write fails.
+
+**Index.** In this command, `--json` **writes** `aisp_list.json`.
+
+```bash
+python -B examples/aisp/aisp_list.py --json
+```
+
+**Yijing.** These commands regenerate the introduction and interface separately.
+
+```bash
+python -B tools/aisp_readme.py examples/aisp/yijing_aisp --write
+python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
+```
+
+Ordinary regeneration preserves the version policy of a valid `SKILL.md`. Initial default resolution and `--refresh-executor-version` for a default-managed policy query PyPI. Refresh stops if the latest stable, non-yanked release falls below the saved minimum. The bundled examples use explicit requirements, which survive a refresh. To change one, supply `--executor-version-requirement` deliberately. Both `--check` and `--check-all` work offline.
+
+</details>
+
+<details>
+<summary>Run the test suite and release checks · maintainers</summary>
+
+Use a clean Git checkout. Create an isolated Python environment **outside the checkout** with `jsonschema>=4` and `setuptools>=84.1.0`. The release script rejects `.venv`, `venv` and `env` directories inside the checkout even if Git ignores them.
+
+The `[dev]` extra supplies only the schema dependency. The full PowerShell wrapper requires the archive test and does not install the build backend for you. See [contributor setup](CONTRIBUTING.md#documentation-checks).
+
+Review [the script](scripts/release_check.ps1) before running it. For a local source preflight without Git or tests, use `pwsh -NoProfile -File scripts/release_check.ps1 -PrivacyOnly`. For the full Windows check, run the following command.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release_check.ps1
 ```
 
-Use `-IncludePytest` to also run pytest without writing `.pytest_cache/`; install
-`pytest` separately first. The `[dev]` metadata declares only `jsonschema`, not pytest.
-`-RequireClean` adds the final clean-tree check, but the wrapper always invokes
-`git diff --check` even without that flag. When Git is prohibited, do not run
-the wrapper: run only the permitted individual non-Git checks and report that
-the full release gate was not run.
-
-The shared reference commands below are not a literal wrapper/CI expansion:
-both also check JSON syntax, the wrapper adds residue/private-path scans, and CI
-checks committed whitespace with `git diff-tree --check --root -r HEAD`. See
-[`scripts/release_check.ps1`](scripts/release_check.ps1) and
-[the workflow](.github/workflows/validate.yml) for their exact steps.
+Add `-RequireClean` to require a clean working tree. Install `pytest` separately before adding `-IncludePytest`. The wrapper checks privacy and residue before parsing JSON and again after tests. To run selected checks individually, use the commands below.
 
 ```bash
-python -B tools/aisp_validate.py examples/aisp
-python -B tools/aisp_validate.py --json examples/aisp/yijing_aisp
-python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json examples/aisp/stock_analysis_aisp
-python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json examples/aisp/aisp_creator_evolution_aisp
-python -B tools/aisp_check_runtime_trace.py examples/aisp/stock_analysis_aisp examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json
-python -B tools/aisp_check_runtime_trace.py examples/aisp/aisp_creator_evolution_aisp examples/aisp/aisp_creator_evolution_aisp/evals/runtime-traces/hard-pass.json
-python -B tools/aisp_hash.py --json examples/aisp/yijing_aisp
-python -B examples/aisp/aisp_list.py --check
-python -B tools/aisp_readme.py examples --check-all
-python -B tools/aisp_skill_md.py examples --check-all
-python -B tools/aisp_validate.py --strict-readme examples/aisp
-python -B tools/aisp_validate_agent_skill_bridge.py examples/aisp --strict-readme
+python -B -m unittest discover -s tests
 python -B tools/check_doc_sync.py --root .
 python -B tools/check_markdown_links.py --root .
+```
+
+```bash
 git diff --check
 git diff --exit-code
+git diff --cached --exit-code
 git status --porcelain=v1 --untracked-files=all
-python -B -m unittest discover -s tests
 ```
 
-`git diff --exit-code` catches tracked file drift. `git status --porcelain=v1 --untracked-files=all` must print nothing for the final clean-tree check; it catches both tracked drift and untracked generated artifacts.
+The two exit-code checks cover unstaged and staged changes. Inspect `git status` for untracked files too. A clean checkout produces no status lines. [CI](.github/workflows/validate.yml) also checks committed whitespace with `git diff-tree --check --root -r HEAD`. Record any omitted checks.
 
-For what each command proves, what warnings are expected, and where runtime evidence is required, see the [Release Evidence Matrix](docs/reference/release-evidence-matrix.md). In static-only validation, `AISP_W_R6_TOOLS_CONDITIONAL` is an honest signal for `enforced_by: tools`, not a failure by itself.
+</details>
 
-Regenerate derived files only when you intentionally update them:
+<details>
+<summary>Check an unpacked tools distribution</summary>
+
+The [tools wheel](tools/README.md) installs the reference tools and their commands. It omits the examples, repository schemas and executor. The tools source distribution includes portable tests. From its unpacked root containing `pyproject.toml`, run this command.
 
 ```bash
-python -B examples/aisp/aisp_list.py --json
-python -B tools/aisp_readme.py examples/aisp/yijing_aisp --write
-python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
+python -B -m unittest discover -s tests -p test_conformance.py
 ```
 
-### 5. Execute Through the Interface or Executor
-
-For an Agent Skills host, expose the target skill folder through that host's supported skill-discovery mechanism and use its generated `SKILL.md`. The interface checks the version condition above and hands the same-folder business program to the configured executor. This repository is not itself a host plugin or runtime installer.
-
-For a direct SoulRun invocation, first satisfy the declared version requirement. Prepare a private working directory outside this checkout (the example uses the sibling `../aisp-demo-run/`) and put a disposable copy of the actual user request in its `message.txt`. From the repository root:
-
-```bash
-soulrun --aisp examples/aisp/yijing_aisp --soulrun-cache-dir ../aisp-demo-run/.soulrun_cache --user-message-file ../aisp-demo-run/message.txt --host-tool "agent=false"
-```
-
-`agent=false` truthfully disables sub-agent capability for this inline-only example; do not use it to collapse an `agent` node in another skill. Runtime records can contain user messages and model answers, and SoulRun may move the message file into the run. Verify appropriate access permissions and the actual ignore-file state; a `.gitignore` is not access control or protection against deliberate publication. The CLI supplies the current turn's instructions to the host/model; a zero exit code is not a completed business run. Completion requires terminal run records and corresponding outputs, and waiting at a gate is not consent.
-
-Other conforming executors use their own supported interface to load `aisp.aisop.json` and run `user.content.aisop.main` while honoring `user.content.aisp_contract`. The host must not interpret or continue the business program on its own.
-
-## Validation Boundaries
-
-The reference toolchain is a conformance gate, not a trust oracle.
-
-| Check | Proves | Does not prove |
-|-------|--------|----------------|
-| Static validator | M1-M7 plus static SE/EC package checks | Full runtime behavior or external trust |
-| Runtime trace checker | Published v1 trace shape and selected R-series event consistency checks | Generic schema validation, full runtime conformance, independent event authenticity or a trustworthy trace source |
-| Generated README check | Consistency with `aisp.aisop.json` | Skill safety, trust, or registry approval |
-| Hash tool | Recomputable local integrity records | Safety, endorsement, or provenance by itself |
-| SKILL.md generator/check | Existence, skill-derived header, fixed bootstrap and launch configuration and version-policy format (M7) | Executor certification, platform behavior, safety, trust or completed execution |
-| Bridge validator | Shared M7 plus frontmatter/path safety and native package validation | Runtime hard guarantees or completed execution |
-
-Missing, legacy or drifted `SKILL.md` is an M7 failure, with no opt-out. Core and bridge checks share a read-only checker; success proves unchanged bootstrap text and valid format, not executor certification, trust, safety or completed execution. See specification §20 for regeneration, launch configuration and version policy and session limits.
-
-`enforced_by: tools` remains conditional in static-only mode. `--strict-tools` requires the checker's event/provenance evidence criteria; a bare `tool_enforcement: "hard"` self-attestation is insufficient. Passing those criteria does not independently authenticate the artifact or establish actual hard enforcement. That guarantee depends on the runtime's real permission controls and trustworthy evidence provenance.
-
-Tool-capability artifacts also receive bounded v1 shape checks before evidence
-consumption, even without `--strict-tools`; malformed artifacts fail rather than
-becoming warnings. README/SKILL.md writes reject symbolic-link outputs and
-replace individual files atomically. Batch preflight is not a multi-file
-transaction; later I/O failures may leave explicitly reported earlier writes.
-
-Detailed input, path, resource-mode and trace checks are documented in the
-[Validator Coverage Matrix](docs/reference/validator-coverage.md).
-[Registry & Runtime Artifacts](docs/reference/registry-runtime-artifacts.md)
-describes hash output safeguards and evidence formats. For warning handling and
-release requirements, see the [Release Evidence Matrix](docs/reference/release-evidence-matrix.md).
-These bounded checks are not a sandbox or proof of complete runtime enforcement.
-
-## Examples
-
-Working examples include the required generated interfaces. Their version policies are concrete snapshots, not a permanent protocol minimum. Offline conformance does not replace real-host acceptance or publication authorization.
-
-### Native AISP examples
-
-| # | Skill | Risk | Demonstrates |
-|---|-------|:----:|-------------|
-| 1 | [`yijing_aisp/`](examples/aisp/yijing_aisp/) | **low** | Single-skill read-only divination; deterministic graph; `enforced_by -> sys.assert`; required same-folder `SKILL.md` compatibility interface |
-| 2 | [`stock_analysis_aisp/`](examples/aisp/stock_analysis_aisp/) | **medium** | Stock analysis example; declared data/script/eval resources; example-local trace fixtures exercise strict evidence checks, not independently certified live enforcement; required same-folder `SKILL.md` compatibility interface |
-| 3 | [`aisp_creator_evolution_aisp/`](examples/aisp/aisp_creator_evolution_aisp/) | **medium** | Meta-skill for AISP creation/evolution/conversion; strict candidate validation; required same-folder `SKILL.md` compatibility interface |
-
-### AISP Creator / Evolution Example
-
-This repository includes a native AISP creator/evolution example at [`examples/aisp/aisp_creator_evolution_aisp/`](examples/aisp/aisp_creator_evolution_aisp/). It demonstrates how an AISP skill can help create, evolve, research, validate, and review other native AISP skills while staying inside the AISP package model. The example bundles specification snapshots, schemas, reference tools, templates, and replayable eval evidence for offline review.
-
-The creator is an example skill, not a trust authority or production runtime. Its bundled snapshots and manifests provide local reference and integrity evidence only; they do not prove upstream trust, freshness, or registry approval. Generated or evolved skills must still pass the reference validators, required-interface and README derivation checks, human review gates, and any external provenance or registry checks required by the publisher. Local validation or replay fixtures are not a claim that every create/evolve workflow has been tested with a real model.
-
-See [`examples/README.md`](examples/README.md) for the discovery walkthrough and the `aisp/` directory contract.
-
-The Creator's candidate gate includes executable script regressions, not only
-read-only checks. It skips replays after static/evidence preflight failures and
-stops on unexpected replay failures; reference warnings remain visible.
-Review/trust both the tools and case commands and use an isolated host:
-`shell=False` is not a sandbox or a no-network guarantee.
+</details>
 
 ## Documentation
 
-| Document | Description |
-|----------|-------------|
-| [AISP Protocol Specification](specification/AISP_Protocol.md) / [Chinese](specification/AISP_Protocol_cn.md) | Full protocol specification |
-| [Conformance Standards](specification/standards/) | Machine-verifiable M / R / SE / EC conformance rules |
-| [Conformance Walkthrough](docs/guides/conformance-walkthrough.md) / [Chinese](docs/guides/conformance-walkthrough_CN.md) | How to run and interpret validator output |
-| [Release Evidence Matrix](docs/reference/release-evidence-matrix.md) / [Chinese](docs/reference/release-evidence-matrix_CN.md) | Publication checklist, evidence levels, expected warnings, and trust boundaries |
-| [Validator Coverage](docs/reference/validator-coverage.md) | What the reference tools cover statically, from trace evidence, and from bridge checks |
-| [Generated Skill README](docs/reference/generated-readme.md) | Per-skill README generation, checking, and trust boundaries |
-| [Agent Skills Interface](docs/topics/interoperability-with-agent-skills.md) | Required SKILL.md, version conditions, regeneration and host boundaries |
-| [Registry & Runtime Artifacts](docs/reference/registry-runtime-artifacts.md) | Runtime trace, registry manifest, and tool capability schemas |
-| [Snapshot Release Workflow](docs/guides/snapshot-release-workflow.md) | Refreshing embedded creator snapshots and release metadata |
-| [aisp.proto](specification/aisp.proto) | Proto3 schemas for skill discovery and conformance services |
-| [Topics](docs/topics/) | Conceptual guides: Axiom 0, skill contract, security model, enforced_by, resources, lifecycle |
-| [Guides](docs/guides/) | Step-by-step tutorials: getting started, first skill, discovery, conformance |
-| [Reference](docs/reference/) | Field references, grammar, glossary, error codes, and threat taxonomy |
-| [ADRs](adrs/) | Architecture Decision Records |
-| [CHANGELOG](CHANGELOG.md) | Release history |
+The [English specification](specification/AISP_Protocol.md) governs AISP V1.0.0. See the [Chinese translation](specification/AISP_Protocol_cn.md) or use the [specification map](docs/specification.md) to find a rule, schema or service definition.
+
+| Task | References |
+|---|---|
+| Find and inspect skills | [Example collection](examples/README.md) · [Conformance walkthrough](docs/guides/conformance-walkthrough.md) |
+| Implement or validate a package | [Standards](specification/standards/) · [Schemas](schemas/) · [Protocol Buffers](specification/aisp.proto) · [Validator coverage](docs/reference/validator-coverage.md) |
+| Generate the interface | [Skill README](docs/reference/generated-readme.md) · [Agent Skills integration](docs/topics/interoperability-with-agent-skills.md) |
+| Review and distribute | [Release evidence](docs/reference/release-evidence-matrix.md) · [Registry and runtime artifacts](docs/reference/registry-runtime-artifacts.md) · [Snapshot workflow](docs/guides/snapshot-release-workflow.md) |
+| Explore the repository | [Tools](tools/) · [Tests](tests/) · [Guides](docs/guides/) · [Topics](docs/topics/) · [Reference](docs/reference/) · [Decisions](adrs/) · [Changelog](CHANGELOG.md) |
 
 ## AIXP Labs [aixp.dev](https://aixp.dev)
 

@@ -4,6 +4,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -47,6 +50,8 @@ class CandidateBoundaryTests(unittest.TestCase):
         simulator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(simulator)
         for folder, forbidden in ((".soulrun_cache", True), (".execution_cache", True),
+                                  (".SOULRUN_CACHE", True), (".Execution_Cache", True),
+                                  (".SOULRUN_CACHE_notes", False),
                                   (".evolution_snapshot", True), (".version_history", True),
                                   ("__pycache__", True), ("evals/runtime-traces", False),
                                   ("data", False), ("aisp_reports", False)):
@@ -64,6 +69,95 @@ class CandidateBoundaryTests(unittest.TestCase):
                 simulator.check_no_cache_residue(root, simulation)
                 self.assertEqual(bool(simulation["failures"]), forbidden)
                 self.assertEqual(simulation["static"]["cache_residue_dirs"], int(forbidden))
+
+    def test_cache_names_are_case_insensitive_in_validation_and_recovery(self):
+        spec = importlib.util.spec_from_file_location("privacy_recovery", CREATOR / "scripts/simulate_aisp_flow.py")
+        simulator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(simulator)
+        for name, forbidden in (("data/.SOULRUN_CACHE/run.json", True), ("data/script.PyC", True),
+                                ("data/script.PYO", True), ("data/script.pyc.txt", False)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                item = root / name
+                item.parent.mkdir(parents=True)
+                item.write_bytes(b"fixture")
+                result = report()
+                gate.check_cache(root, result)
+                self.assertEqual(gate.has_failures(result), forbidden)
+                simulation = {"static": {}, "failures": []}
+                simulator.check_no_cache_residue(root, simulation)
+                self.assertEqual(bool(simulation["failures"]), forbidden)
+                after = {name: "a" * 64}
+                plan = simulator.recovery_plan({}, after, after, after, set())
+                self.assertEqual(plan["unresolved"], [name] if forbidden else [])
+                self.assertEqual(plan["restore"], [] if forbidden else [name])
+
+    def test_private_draft_files_stop_before_inventory_and_remain_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp).resolve()
+            root = workspace / "simple_aisp"
+            shutil.copytree(ROOT / "tests/fixtures/valid/simple_aisp", root)
+            extra = root / "data"
+            extra.mkdir(exist_ok=True)
+            for name in (".env.example", "id_rsa.pub", "certificate.pem", "secrets.example.json"):
+                (extra / name).write_text("placeholder", encoding="utf-8")
+            for name in ("history.jsonl", ".claude/history.jsonl.example",
+                         ".codex/archived_sessions_notes/.env.example", "docs/archived_sessions/example.jsonl"):
+                item = extra / name
+                item.parent.mkdir(parents=True, exist_ok=True)
+                item.write_bytes(b"placeholder")
+            gate.reject_private_inputs(root)
+            for name in (".env.local", ".env", "id_ed25519", "key.private.pem", "credentials.yaml",
+                         "sensitive.LOG.1", "unshared.har", ".git", "private.jks",
+                         ".claude/history.jsonl", ".CLAUDE/HISTORY.JSONL",
+                         ".codex/archived_sessions/case.jsonl", ".CODEX/Archived_Sessions/.env.example"):
+                with self.subTest(name=name):
+                    item = extra / name
+                    item.parent.mkdir(parents=True, exist_ok=True)
+                    item.write_bytes(b"draft-marker")
+                    output = io.StringIO()
+                    with patch.object(gate, "replay_inventory", side_effect=AssertionError) as inventory, \
+                            patch.object(gate, "run_process", side_effect=AssertionError) as launch, redirect_stdout(output):
+                        rc = gate.main([str(root), "--workspace", str(workspace), "--creator-root", str(CREATOR)])
+                    inventory.assert_not_called()
+                    launch.assert_not_called()
+                    self.assertEqual(rc, 1)
+                    self.assertIn("Private file or directory", output.getvalue())
+                    self.assertNotIn(name, output.getvalue())
+                    self.assertNotIn("draft-marker", output.getvalue())
+                    self.assertEqual(item.read_bytes(), b"draft-marker")
+                    item.unlink()
+                    if item.parent.name.casefold() == "archived_sessions":
+                        item.parent.rmdir()
+            for name in (".env.example", ".ssh", ".codex/sessions", ".codex/archived_sessions", ".claude/projects"):
+                path = extra / name
+                if path.is_file():
+                    path.unlink()
+                path.mkdir(parents=True)
+                with self.assertRaisesRegex(ValueError, "Private file or directory"):
+                    gate.reject_private_inputs(root)
+                path.rmdir()
+
+    def test_replay_does_not_inherit_parent_secrets_or_echo_assertions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            script = root / "case.py"
+            script.write_text("import os\nprint('AISP_PRIVATE_TEST' in os.environ)\n", encoding="utf-8")
+            with patch.dict(os.environ, AISP_PRIVATE_TEST="synthetic"):
+                proc = gate.run_process([sys.executable, "-B", str(script)], root, replay_root=root)
+            self.assertEqual(proc["exit_code"], 0)
+            self.assertEqual(proc["stdout"].strip(), "False")
+            spec = importlib.util.spec_from_file_location("private_projection", CREATOR / "scripts/simulate_aisp_flow.py")
+            simulator = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(simulator)
+            with patch.dict(os.environ, AISP_PRIVATE_TEST="synthetic"):
+                self.assertEqual(gate.child_environment(), simulator.child_environment())
+                self.assertNotIn("AISP_PRIVATE_TEST", simulator.child_environment())
+            failures = gate.case_matches(proc, {"expect_stdout_contains": ["case-marker"],
+                                                "forbid_stdout_contains": ["False"]})
+            self.assertEqual(len(failures), 2)
+            self.assertNotIn("case-marker", str(failures))
+            self.assertNotIn("False", str(failures))
 
     def test_dotfiles_do_not_alias_visible_files_or_absolute_paths(self):
         self.assertNotEqual(_normalize_rel(".env"), _normalize_rel("env"))
@@ -120,7 +214,7 @@ class CandidateBoundaryTests(unittest.TestCase):
                     patch.object(gate, "check_sidecar"), patch.object(gate, "check_schema_resources"), \
                     patch.object(gate, "check_behavior_cases"), patch.object(gate, "check_cache"), \
                     patch.object(gate, "check_script_behavior") as replay, redirect_stdout(output):
-                code = gate.main([str(root), "--creator-root", str(root), "--output-path", str(root.parent)])
+                code = gate.main([str(root), "--creator-root", str(root), "--workspace", str(root.parent)])
             self.assertEqual(code, 1)
             replay.assert_not_called()
             self.assertEqual(json.loads(output.getvalue())["artifacts"]["script_cases_skipped"], "static preflight failed")
@@ -132,7 +226,9 @@ class CandidateBoundaryTests(unittest.TestCase):
             cases = [{"name": k, "kind": k, "input_params": {"undeclared": 1}, "expected_behavior": []}
                      for k in ("positive", "boundary", "failure")]
             (root / "evals/behavior-cases.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
-            user = {"aisp_contract": {"resources": [{"path": "evals/behavior-cases.json"}]}}
+            user = {"aisp_contract": {"resources": [
+                {"path": "evals/behavior-cases.json", "kind": "eval", "mode": "read_only"},
+            ]}}
             r = report()
             gate.check_behavior_cases(root, {"params": {}}, user, r)
             codes = {item["code"] for item in r["results"]}
@@ -141,6 +237,35 @@ class CandidateBoundaryTests(unittest.TestCase):
             cases[0]["kind"] = []
             (root / "evals/behavior-cases.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
             gate.check_behavior_cases(root, {"params": {}}, user, report())
+
+    def test_behavior_evidence_requires_read_only_eval_declaration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "evals").mkdir()
+            cases = [{"name": k, "kind": k, "input_params": {}, "expected_behavior": ["Review"]}
+                     for k in ("positive", "boundary", "failure")]
+            path = "evals/behavior-cases.json"
+            (root / path).write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            for kind, mode in (("data", "read_only"), ("eval", "execute_only"), ("eval", "read_and_execute")):
+                with self.subTest(kind=kind, mode=mode):
+                    resource = {"path": path, "kind": kind, "mode": mode}
+                    r = report()
+                    gate.check_behavior_cases(root, {}, {"aisp_contract": {"resources": [resource]}}, r)
+                    self.assertIn("AISP_E_CANDIDATE_BEHAVIOR_EVIDENCE_UNDECLARED", {e["code"] for e in r["results"]})
+
+    def test_script_evidence_requires_read_only_eval_before_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            user = evidence(root, good_cases())
+            declaration = user["aisp_contract"]["resources"][1]
+            for kind, mode in (("data", "read_only"), ("eval", "execute_only"), ("eval", "read_and_execute")):
+                with self.subTest(kind=kind, mode=mode):
+                    declaration.update(kind=kind, mode=mode)
+                    r = report()
+                    with patch.object(gate, "run_process", return_value={"exit_code": 0, "stdout": ""}) as run:
+                        gate.check_script_behavior(root, user, r)
+                    self.assertIn("AISP_E_CANDIDATE_SCRIPT_EVIDENCE_UNDECLARED", {e["code"] for e in r["results"]})
+                    run.assert_not_called()
 
     def test_all_script_evidence_preflights_before_any_execution(self):
         bad_cases = [None, {"kind": []}, {**good_cases()[0], "argv": "task.py"},
@@ -168,18 +293,171 @@ class CandidateBoundaryTests(unittest.TestCase):
             run.assert_not_called()
             self.assertTrue(gate.has_failures(r))
 
-    def test_unexpected_script_failure_stops_remaining_cases(self):
+    def test_unused_script_entries_block_all_replay(self):
+        valid = {"path": "./task.py", "cases": good_cases()}
+        extras = [
+            {"path": "old.py", "cases": [None]},
+            {"path": "notes.py", "cases": [
+                dict(case, argv=["python", "-B", "notes.py"]) for case in good_cases()
+            ]},
+        ]
+        for extra in extras:
+            with self.subTest(path=extra["path"]), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                user = evidence(root, [], [valid, extra])
+                user["aisp_contract"]["resources"].append(
+                    {"path": "notes.py", "kind": "script", "mode": "read_only"})
+                r = report()
+                with patch.object(gate, "run_process", return_value={"exit_code": 0, "stdout": ""}) as run:
+                    gate.check_script_behavior(root, user, r)
+                run.assert_not_called()
+                self.assertIn("AISP_E_CANDIDATE_SCRIPT_EVIDENCE_SHAPE", {e["code"] for e in r["results"]})
+                self.assertEqual(r["artifacts"]["script_cases_skipped"], "script evidence preflight failed")
+
+    def test_no_executable_scripts_keep_the_missing_review_cases_warning(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            user = {"aisp_contract": {"resources": [{"path": "notes.py", "kind": "script", "mode": "read_only"}]}}
+            r = report()
+            gate.check_behavior_cases(root, {}, user, r)
+            gate.check_script_behavior(root, user, r)
+            self.assertEqual([(e["severity"], e["code"]) for e in r["results"]],
+                             [("WARN", "AISP_W_CANDIDATE_BEHAVIOR_EVIDENCE_MISSING")])
+
+    def test_replay_requires_separate_authorized_space_before_running_any_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            root = base / "drafts" / "demo_aisp"
+            root.mkdir(parents=True)
+            creator = base / "creator"
+            creator.mkdir()
+            nested = root.parent / "scratch"
+            nested.mkdir()
+            existing = base / "busy"
+            existing.mkdir()
+            sentinel = existing / "previous"
+            sentinel.write_bytes(b"keep")
+            user = evidence(root, good_cases())
+            before = gate.replay_inventory(base)
+            for workspace in (None, Path("relative"), base / "missing", sentinel, existing,
+                              base, root.parent, root, nested, creator):
+                with self.subTest(workspace=workspace), patch.object(gate, "run_process") as run, \
+                        patch.object(gate.tempfile, "TemporaryDirectory") as create:
+                    result = report()
+                    gate.check_script_behavior(root, user, result, replay_workspace=workspace,
+                                               creator_root=creator)
+                    create.assert_not_called()
+                    run.assert_not_called()
+                    self.assertEqual([item["code"] for item in result["results"]],
+                                     ["AISP_E_CANDIDATE_LOCATION"])
+            self.assertEqual(gate.replay_inventory(base), before)
+
+    def test_replay_cleanup_after_exception_allows_reuse_of_private_space(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            root = base / "drafts" / "demo_aisp"
+            root.mkdir(parents=True)
+            replay = base / "private replay"
+            replay.mkdir()
+            user = evidence(root, good_cases())
+            (root / "task.py").write_bytes(b"pass")
+            before = gate.replay_inventory(base)
+
+            def execute(*args, replay_root, **kwargs):
+                self.assertEqual(replay_root.parent.parent, replay)
+                self.assertEqual(list(root.parent.iterdir()), [root])
+                self.assertEqual(gate.replay_inventory(replay_root), gate.replay_inventory(root))
+                if fail:
+                    raise TimeoutError("simulated timeout")
+                return {"exit_code": 0, "stdout": "", "stderr": ""}
+
+            for fail in (True, False):
+                with self.subTest(fail=fail), patch.object(gate, "run_process", side_effect=execute) as run:
+                    result = report()
+                    gate.check_script_behavior(root, user, result, replay_workspace=replay)
+                    self.assertEqual(run.call_count, 1 if fail else 3)
+                    self.assertEqual([item["code"] for item in result["results"]],
+                                     ["AISP_E_CANDIDATE_SCRIPT_CASE_RUN"] if fail else [])
+                    self.assertEqual(gate.replay_inventory(base), before)
+
+    def test_timeout_reports_both_replay_changes_before_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            root, private = base / "drafts" / "demo_aisp", base / "private"
+            root.mkdir(parents=True)
+            private.mkdir()
+            user = evidence(root, good_cases())
+            (root / "task.py").write_bytes(b"pass")
+
+            def timeout(argv, cwd, *, replay_root, **kwargs):
+                (replay_root / "partial.txt").write_bytes(b"incomplete")
+                (root / "task.py").write_bytes(b"edit")
+                raise subprocess.TimeoutExpired([*argv, "arg-marker"], 10)
+
+            result = report()
+            with patch.object(gate, "run_process", side_effect=timeout) as run:
+                gate.check_script_behavior(root, user, result, replay_workspace=private)
+            run.assert_called_once()
+            self.assertEqual(list(private.iterdir()), [])
+            self.assertEqual((root / "task.py").read_bytes(), b"edit")
+            self.assertNotIn("script_cases", result["artifacts"])
+            self.assertEqual([item["code"] for item in result["results"]],
+                             ["AISP_E_CANDIDATE_SCRIPT_CASE_RUN", "AISP_E_CANDIDATE_REPLAY_DRIFT",
+                              "AISP_E_CANDIDATE_REPLAY_DRIFT"])
+            error, replica, draft = result["results"]
+            self.assertIn("timed out", error["message"])
+            self.assertNotIn(str(root), error["message"])
+            self.assertNotIn("arg-marker", error["message"])
+            self.assertIn("partial.txt", replica["message"])
+            self.assertEqual(draft["path"], root.as_posix())
+            self.assertIn("task.py", draft["message"])
+
+    def test_launch_error_checks_draft_even_when_replica_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            root, private = base / "drafts" / "demo_aisp", base / "private"
+            root.mkdir(parents=True)
+            private.mkdir()
+            user = evidence(root, good_cases())
+            inventory = gate.replay_inventory
+
+            def launch_error(*args, **kwargs):
+                (root / "draft_change").write_bytes(b"changed")
+                raise OSError("launch failed")
+
+            def inspect(path):
+                if run.called and path.is_relative_to(private):
+                    raise PermissionError("replica unavailable")
+                return inventory(path)
+
+            result = report()
+            with patch.object(gate, "run_process", side_effect=launch_error) as run, \
+                    patch.object(gate, "replay_inventory", side_effect=inspect):
+                gate.check_script_behavior(root, user, result, replay_workspace=private)
+            run.assert_called_once()
+            self.assertEqual(list(private.iterdir()), [])
+            self.assertEqual([item["code"] for item in result["results"]],
+                             ["AISP_E_CANDIDATE_SCRIPT_CASE_RUN", "AISP_E_CANDIDATE_INPUT",
+                              "AISP_E_CANDIDATE_REPLAY_DRIFT"])
+            error, replica, draft = result["results"]
+            self.assertIn("launch failed", error["message"])
+            self.assertIn("replica unavailable", replica["message"])
+            self.assertIn("draft_change", draft["message"])
+
+    def test_unexpected_script_failure_stops_remaining_cases(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as scratch:
+            root = Path(tmp) / "demo_aisp"
+            root.mkdir()
             user = evidence(root, good_cases())
             r = report()
             with patch.object(gate, "run_process", return_value={"exit_code": 9, "stdout": "", "stderr": ""}) as run:
-                gate.check_script_behavior(root, user, r)
+                gate.check_script_behavior(root, user, r, replay_workspace=Path(scratch))
             self.assertEqual(run.call_count, 1)
+            self.assertEqual(list(Path(scratch).iterdir()), [])
             self.assertTrue(gate.has_failures(r))
 
     def test_reference_warnings_remain_visible_in_candidate_summary(self):
-        for code in ("AISP_W_R6_TOOLS_CONDITIONAL", "AISP_W_M5_AMBIGUOUS_USE"):
+        for code in ("AISP_W_R6_TOOLS_CONDITIONAL", "AISP_W_M4_BROAD_TOOL"):
             with self.subTest(code=code):
                 payload = {"reports": [{"conformant": True, "fail_count": 0, "warning_count": 1, "results": [
                     {"severity": "WARN", "passed": False, "code": code, "message": "not independently proved"}]}]}

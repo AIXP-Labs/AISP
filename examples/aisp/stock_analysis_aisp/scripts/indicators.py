@@ -8,6 +8,8 @@ injected in full into the model context (mode gating, SE3). It reads a price ser
 close column and finite values are required. Invalid/empty input returns an
 error object and exit 1. Volatility is population standard deviation of sampled
 closing prices, rounded after calculation, not annualized return volatility.
+The skill passes --sample to require the exact EXMP CSV schema and dates.
+Without this flag the utility also accepts a single close column.
 Zero third-party deps.
 
 Security boundary:
@@ -47,13 +49,36 @@ def compute(rows):
     }
 
 
+SAMPLE_DATES = ("2026-06-01", "2026-06-02", "2026-06-03", "2026-06-04",
+                "2026-06-05", "2026-06-08", "2026-06-09", "2026-06-10")
+
+
+def sample_rows(reader):
+    if reader.fieldnames != ["date", "ticker", "open", "high", "low", "close", "volume"]:
+        raise ValueError("Expected the bundled EXMP price columns")
+    rows = list(reader)
+    if tuple(row["date"] for row in rows) != SAMPLE_DATES:
+        raise ValueError("Expected all eight EXMP sample dates in order")
+    for row in rows:
+        if None in row or None in row.values() or row["ticker"] != "EXMP":
+            raise ValueError("Expected a complete EXMP price row")
+        if not row["volume"].isascii() or not row["volume"].isdecimal():
+            raise ValueError("Expected an integer volume")
+        for name in ("open", "high", "low", "close"):
+            if not math.isfinite(float(row[name])):
+                raise ValueError("Expected finite sample prices")
+    return rows
+
+
 def main():
     try:
         text = sys.stdin.buffer.read().decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
         if not reader.fieldnames or reader.fieldnames.count("close") != 1:
             raise ValueError("CSV must contain exactly one close column")
-        result = compute(reader)
+        if sys.argv[1:] not in ([], ["--sample"]):
+            raise ValueError("Usage: indicators.py [--sample]")
+        result = compute(sample_rows(reader) if sys.argv[1:] else reader)
         code = 0
     except (ValueError, TypeError, ArithmeticError, csv.Error) as exc:
         result = {"error": str(exc)}

@@ -1,225 +1,169 @@
-# First AISP Skill
+# First AISP skill
 
-This tutorial walks you through building a complete AISP skill from scratch. You will create the `yijing_aisp` divination skill — a single, read-only skill that demonstrates every core part of the protocol: the folder, the two-message body, the real-object contract, and red lines bound to real mechanisms.
+[简体中文](first-aisp-skill_CN.md)
 
-**What we are building:** an I Ching reading skill.
-**Risk level:** low (read-only).
-**Estimated time:** 20 minutes.
+Build a reading card. When you request `reading_note_aisp` by name, it should read one local question, check its exact text and return it unchanged. It should never answer the question or save a file. This exercise builds and checks the package offline. For a separate example with an executor, [run the Yijing skill](run-your-first-skill.md).
 
-By the end you will have a conformant `aisp/yijing_aisp/` skill package. It is executable by an AISP/AISOP-compatible runtime; this tutorial focuses on the package, contract, resources, and validation.
+## 1. Set up an empty workshop
 
-This tutorial uses `aisp/...` as the package-root layout. The repository example of the same skill lives at `examples/aisp/yijing_aisp/`.
+Use Python 3.11 or later and a reviewed copy of this repository. Put the source tree in a directory named `AISP`. Create an empty sibling directory `workshop` and open your terminal **in workshop**. Stay there for every command on this page. On Windows use PowerShell. On Linux use a POSIX shell. If your launcher is `python3`, substitute it for `python` at the start of each command.
 
----
+```text
+parent/
+├── AISP/
+│   ├── tools/
+│   └── examples/aisp/aisp_list.py
+└── workshop/                       ← start here
+```
 
-## Step 1: Create the Folder
+Create the package and the exact UTF-8 resource. Use only this disposable workshop. Repeating the setup replaces the sample text.
 
-The folder name **is** the skill `id`, and it **must end with `_aisp`**:
+```bash
+python -B -c "from pathlib import Path; p=Path('aisp/reading_note_aisp/data'); p.mkdir(parents=True, exist_ok=True); (p/'question.txt').write_bytes(b'Which sentence changed your mind?')"
+```
+
+The file is `aisp/reading_note_aisp/data/question.txt`. Its entire contents are `Which sentence changed your mind?` with no trailing newline. A text editor that adds a newline changes what the assertion sees.
+
+## 2. Save one complete program
+
+Save this entire array as `aisp/reading_note_aisp/aisp.aisop.json` in UTF-8. Keep the entry sentence and the spelling of the folder unchanged.
+
+```json
+[
+  {
+    "role": "system",
+    "content": {
+      "protocol": "AISP V1.0.0",
+      "axiom_0": "Human_Sovereignty_and_Wellbeing",
+      "id": "reading_note_aisp",
+      "name": "Reading card",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "summary": "Show one reading question from a local card.",
+      "flow_format": "jsonflow",
+      "loading_mode": "node",
+      "tools": [
+        "filesystem"
+      ],
+      "params": {},
+      "system_prompt": ""
+    }
+  },
+  {
+    "role": "user",
+    "content": {
+      "instruction": "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main",
+      "user_input": "{user_input}",
+      "aisp_contract": {
+        "profile": "aisp.skill.v1",
+        "invocation": {
+          "mode": "manual_only",
+          "when_to_use": [
+            "the user names reading_note_aisp for a reading card"
+          ],
+          "when_not_to_use": [
+            "the user asks to save a file or answer the question"
+          ]
+        },
+        "non_negotiable": [
+          {
+            "rule": "Show only the specified question after checking its text.",
+            "enforced_by": "read.step2:sys.assert"
+          }
+        ],
+        "discovery": {
+          "category": "reading",
+          "tags": [
+            "card"
+          ]
+        },
+        "risk_level": "low",
+        "resources": [
+          {
+            "id": "question",
+            "path": "data/question.txt",
+            "kind": "data",
+            "mode": "read_only"
+          }
+        ]
+      },
+      "aisop": {
+        "main": {
+          "read": {
+            "next": [
+              "done"
+            ]
+          },
+          "done": {}
+        }
+      },
+      "functions": {
+        "read": {
+          "step1": "sys.io.read('data/question.txt') -> question",
+          "step2": "sys.assert(\"question == 'Which sentence changed your mind?'\", 'Unexpected reading card')",
+          "step3": "Return question unchanged.",
+          "execute_mode": "inline",
+          "output_mapping": "question"
+        }
+      }
+    }
+  }
+]
+```
+
+The first message names the package and declares the filesystem tool. The second gives the exact entry, contract and flow. In `read`, step 1 loads the resource, step 2 checks the text and step 3 returns it unchanged. The contract binds the rule to the assertion at `read.step2`. The empty `done` node ends the flow.
+
+## 3. Generate and check the single skill
+
+```bash
+python -B ../AISP/tools/aisp_skill_md.py aisp/reading_note_aisp --write --executor-version-requirement ">=1.0.4"
+python -B ../AISP/tools/aisp_readme.py aisp/reading_note_aisp --write
+python -B ../AISP/tools/aisp_skill_md.py aisp/reading_note_aisp --check
+python -B ../AISP/tools/aisp_readme.py aisp/reading_note_aisp --check
+python -B ../AISP/tools/aisp_validate.py --strict-readme aisp/reading_note_aisp
+```
+
+Expect two `Wrote` lines followed by three `PASS` results. The last should include `(0 fail, 0 warn)`. Stop on any nonzero exit. To try a bundled example, verify the environment in the [first run guide](run-your-first-skill.md). The explicit `>=1.0.4` sets this example's SoulRun package requirement without a version lookup or installation. A matching package version alone cannot establish runtime support.
+
+Inspect `SKILL.md` and `README.md` beside the JSON. The first is the required executor entry. The second describes the skill for readers. A `PASS` here does not run the skill or display the question. Edit the source JSON to change the skill. Keep handwritten notes outside both generated files. When regenerating an existing valid interface, omit `--executor-version-requirement` to keep its stored policy.
+
+## 4. Add discovery only if you need a catalog
+
+Step 3 checks only the package. When you check the collection, EC1 fails if `aisp/README.md` is missing and warns separately for each missing discovery file (`aisp_list.py` and `aisp_list.json`). Review the README yourself to confirm it explains what the catalog contains and how to discover, run and add skills.
+
+Inspect `../AISP/examples/aisp/aisp_list.py` before running it. The first command copies the script and writes the catalog README. Repeating it replaces both workshop files.
+
+```bash
+python -B -c "from pathlib import Path; from shutil import copyfile; copyfile('../AISP/examples/aisp/aisp_list.py','aisp/aisp_list.py'); Path('aisp/README.md').write_bytes(b'# Reading workshop\n\nThis catalog contains local AISP reading skills. Run commands from workshop/.\n\n- Discover skills in aisp/aisp_list.json. Check the index with python -B aisp/aisp_list.py --check.\n- Ask for reading_note_aisp by name. Use aisp/reading_note_aisp/SKILL.md to hand execution to a conforming executor. Stop if none is available.\n- To add a skill, create a folder under aisp/ matching its ID ending in _aisp. Include aisp.aisop.json and its resources. Generate SKILL.md and README.md, validate the package, then run python -B aisp/aisp_list.py --json.\n')"
+python -B aisp/aisp_list.py --json
+python -B aisp/aisp_list.py --check
+python -B ../AISP/tools/aisp_validate.py --strict-readme aisp
+```
+
+Expect `1 AISP skill(s).`, `aisp_list.json ok` and a parent `PASS`. The catalog now contains seven files.
 
 ```text
 aisp/
-└── yijing_aisp/
+├── README.md
+├── aisp_list.py
+├── aisp_list.json
+└── reading_note_aisp/
     ├── aisp.aisop.json
-    └── data/
+    ├── data/question.txt
+    ├── SKILL.md
+    └── README.md
 ```
 
-This satisfies conformance rule **M2** (folder name == id, ends with `_aisp`, file named `aisp.aisop.json`).
+## If a check fails
 
----
+| Symptom | Next action |
+|---|---|
+| Python cannot find `../AISP/tools/` | Check the two sibling directories and the current directory. |
+| Entry or profile error | Restore the exact sentence and `aisp.skill.v1` from step 2. |
+| Missing or changed resource | Restore the intended filename and contents before regenerating the README. It records a hash covering the resource bytes, so even an added newline can cause drift. Regenerating the README for the altered text can clear that discrepancy while the assertion still fails at runtime. |
+| A different or older `SKILL.md` is present | Preserve it outside the package. Review its settings before deliberately rebuilding in a clean copy. |
+| Stale index | Check the folder first, then rerun the last three commands of step 4. |
 
-## Step 2: Write the System Message (Identity)
-
-The skill body is a 2-message array. The first message is `system` and holds identity metadata:
-
-```json
-{
-  "role": "system",
-  "content": {
-    "protocol": "AISP V1.0.0",
-    "axiom_0": "Human_Sovereignty_and_Wellbeing",
-    "id": "yijing_aisp",
-    "name": "Yijing Divination",
-    "version": "1.0.0",
-    "license": "Apache-2.0",
-    "summary": "Cast and interpret an I Ching (Yijing) hexagram for a user's question.",
-    "description": "Native AISP skill: clarify the question, cast a hexagram randomly, and interpret it for reflection (not deterministic prediction).",
-    "flow_format": "mermaid",
-    "loading_mode": "node",
-    "tools": ["filesystem", "code"],
-    "params": { "question": "string" },
-    "system_prompt": ""
-  }
-}
-```
-
-| Field | Value | Purpose |
-|-------|-------|---------|
-| `protocol` | `AISP V1.0.0` | Declares the file as AISP (still structurally an AISOP program) |
-| `id` | `yijing_aisp` | == the folder name; ends with `_aisp` |
-| `license` | `Apache-2.0` | Default license (SHOULD) |
-| `system_prompt` | `""` | MAY be empty — the contract carries the briefing, not `system_prompt` |
-
-This satisfies **M1** (a legal AISOP program with the required fields).
-
----
-
-## Step 3: Write the User Message (Instruction + Contract + Flow)
-
-The second message is `user`. It holds the strong `instruction`, the real-object `aisp_contract`, the `aisop.main` graph, and the `functions`.
-
-### The instruction
-
-```json
-"instruction": "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main"
-```
-
-This is the immutable strong directive: obey the contract, then run the flow.
-
-### The contract (Tier S)
-
-```json
-"aisp_contract": {
-  "profile": "aisp.skill.v1",
-  "invocation": {
-    "mode": "auto_or_manual",
-    "when_to_use": ["cast an I Ching reading", "interpret a hexagram", "yijing divination for a question"],
-    "when_not_to_use": ["medical, legal, or financial decisions needing a professional", "no question provided"]
-  },
-  "non_negotiable": [
-    { "rule": "Follow RUN aisop.main; never interpret before casting.", "enforced_by": "aisop.main" },
-    { "rule": "Do not interpret without a cast hexagram.", "enforced_by": "interpret.step1:sys.assert" },
-    { "rule": "The reading must state it is for reflection, not deterministic prediction.", "enforced_by": "interpret.step4:sys.assert" }
-  ],
-  "discovery": { "category": "culture", "tags": ["yijing", "iching", "divination", "hexagram"] },
-  "risk_level": "low",
-  "resources": [
-    { "id": "hexagrams", "path": "data/hexagrams.json", "kind": "data", "mode": "read_only" },
-    { "id": "interpretation_guide", "path": "data/interpretation_guide.md", "kind": "reference", "mode": "read_only", "when": "interpreting the hexagram" }
-  ]
-}
-```
-
-The contract is a **real object** (not a string), in the **user message**, so the model reads it directly (M3). Each `enforced_by` will point to a real mechanism (M4) — we wire those in `functions` next.
-
-### The flow (Tier A)
-
-```json
-"aisop": {
-  "main": "graph TD\n    clarify[Clarify the question] --> cast[Cast hexagram]\n    cast --> interpret[Interpret]\n    interpret --> end_node((End))"
-},
-"functions": {
-  "clarify": { "step1": "Identify the user's question and intent for the reading.", "output_mapping": "question" },
-  "cast": {
-    "step1": "sys.code.exec('python', 'import random; lines=[random.randint(6,9) for _ in range(6)]') -> lines",
-    "step2": "sys.io.read('data/hexagrams.json') -> hexagram_table",
-    "step3": "Map lines to the primary and changing hexagram via hexagram_table.",
-    "output_mapping": "hexagram"
-  },
-  "interpret": {
-    "step1": "sys.assert('hexagram != null', 'No hexagram has been cast')",
-    "step2": "sys.io.read('data/interpretation_guide.md') -> guide",
-    "step3": "sys.llm.json('Interpret the hexagram for the question using guide; set disclaimer exactly to: For reflection only, not deterministic prediction.', schema={summary:'string', guidance:'string', changing_lines:'array', disclaimer:'string'}) -> reading",
-    "step4": "sys.assert(\"reading.disclaimer == 'For reflection only, not deterministic prediction.'\", 'The required disclaimer must match the declared wording')",
-    "step5": "Render reading as Markdown.",
-    "constraints": ["Ground the interpretation in the cast hexagram and guide; do not fabricate hexagrams."]
-  },
-  "end_node": { "step1": "Return the final Markdown reading." }
-}
-```
-
-These bindings point to existing mechanisms: `interpret.step1` and `interpret.step4` start with `sys.assert`, and the graph orders casting before interpretation. This satisfies static reference checks, not runtime certification. The disclaimer now compares exact declared wording, not merely a non-null field; the runtime still has to evaluate it against the actual output. Use runtime-supported expressions and test the intended failure behavior; do not count unsupported or unverified assertions as hard checks.
-
----
-
-## Step 4: Add the Resources
-
-Create the two declared resources under `data/`:
-
-- `data/hexagrams.json` — a `read_only` data resource (a hexagram lookup table).
-- `data/interpretation_guide.md` — a `read_only` reference resource.
-
-Any file a node reads or runs SHOULD be declared in `resources`; an undeclared file is an unknown surface a validator SHOULD warn about (threat ST2). (Path confinement of declared resources is the MUST — see M5.)
-
----
-
-## Step 5: Verify Your Skill
-
-First generate the required same-folder compatibility interface (from the repository root, using the example path here):
-
-```bash
-python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
-python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --check
-```
-
-Use your own skill path when authoring elsewhere. The fixed bootstrap delegates to a conforming executor, SoulRun by default; no executor means no execution, not a best-effort host fallback.
-
-Generation freezes the default lower bound once, or accepts an explicit `--executor-version-requirement '>=X.Y.Z'` / `'==X.Y.Z'`. Runtime uses one version condition: matching versions run directly; proven absence/mismatch prompts for installation, followed by a matching recheck. The generator does not install an executor, and normal regeneration does not refresh an existing valid bound.
-
-### Checklist
-
-| Check | Expected | How to Verify |
-|-------|----------|---------------|
-| M1 | Legal AISOP program | 2-message array; required fields; `aisop.main` present |
-| M2 | Folder/file/suffix | folder == `yijing_aisp`, ends `_aisp`, file `aisp.aisop.json` |
-| M3 | Contract present | `user.content.aisp_contract` is a real object; `profile` has versioned form `aisp.skill.v<major>` |
-| M4 | enforced_by real | each `enforced_by` points to an existing node, numeric execution step, and mechanism |
-| M5 | Resource paths | relative, no `../`; declared files match folder |
-| M6 | No self-trust | no `trusted`/`verified`/`safe` flags |
-| M7 | Required generated interface | same-folder SKILL.md; derived header and fixed bootstrap match, five launch strings plus the frozen version policy valid |
-
-### Common Mistakes
-
-1. Putting the contract in `system_prompt` as a JSON-in-string — use `user.content.aisp_contract` (a real object).
-2. `enforced_by` pointing to a step that does not exist, or to metadata such as `step_note` (a phantom guarantee) — wire a real numeric `sys.*` step.
-3. Folder name not ending in `_aisp`, or not equal to `id`.
-4. Reading a file not declared in `resources`.
-
----
-
-## Register the Skill
-
-Run the discovery script to (re)generate the index:
-
-```bash
-cd aisp
-python -B aisp_list.py --json
-```
-
-You should see `yijing_aisp` listed, and `aisp_list.json` updated.
-
-For this repository's examples, run from the repository root:
-
-```bash
-python -B examples/aisp/aisp_list.py --json
-```
-
----
-
-## Generate the Skill README
-
-Generate the portable bootstrap README from the contract:
-
-```bash
-python -B tools/aisp_readme.py examples/aisp/yijing_aisp --write
-python -B tools/aisp_readme.py examples/aisp/yijing_aisp --check
-```
-
-The generated README helps a human or generic AI understand how to load the independent skill folder. It is not authoritative and does not prove the skill is safe or trusted; `aisp.aisop.json` and external provenance remain the source of truth.
-
----
-
-## What You Built
-
-A complete, conformant AISP skill: a self-contained folder, a 2-message body, a real-object contract in the user message, and three red lines bound to real mechanisms. The skill is the program; trust is never self-declared.
-
----
-
-## Next Steps
-
-- Add a second skill with `data/` + `scripts/`: see [`examples/aisp/stock_analysis_aisp/`](https://github.com/AIXP-Labs/AISP/tree/main/examples/aisp/stock_analysis_aisp).
-- Run a full conformance check: [Conformance Walkthrough](conformance-walkthrough.md).
-- Review the required interface, executor configuration and regeneration rules: [Interoperability with Agent Skills](../topics/interoperability-with-agent-skills.md).
-
----
+[Convert an existing skill](convert-a-skill.md) · [Check conformance](conformance-walkthrough.md) · [Run your first skill](run-your-first-skill.md)
 
 > Align Axiom 0: Human Sovereignty and Wellbeing. AISP — AI Skill Protocol V1.0.0. www.aisp.dev

@@ -6,7 +6,7 @@ If you discover a security vulnerability in the AISP protocol specification or r
 
 **[Report a vulnerability on GitHub](https://github.com/AIXP-Labs/AISP/security/advisories/new)**
 
-This keeps the report private until a fix is released and coordinated disclosure is complete.
+Use a synthetic reproduction where possible. Keep tokens, personal inputs, private paths and unredacted execution records out of public issues, examples and attachments. If private reporting is unavailable, request a private contact channel without disclosing the vulnerability.
 
 Please include:
 
@@ -17,15 +17,16 @@ Please include:
 
 ## A Note on the Skill Attack Surface
 
-AISP skills carry executable resources (scripts, templates, data) and a discovery script (`aisp_list.py`). The most relevant classes of issue are:
+A skill can include data, templates and executable scripts. A collection may also include a discovery script (`aisp_list.py`). Review the collection script separately from the skills it lists.
 
 - **Resource path escape** — a `resources[].path` that traverses outside the skill folder or `_shared/` (`../`).
-- **Undeclared resources** — files in a skill folder not listed in `aisp_contract.resources` (unknown surface).
+- **Undeclared resources** — investigate files the program reads or executes that are absent from `aisp_contract.resources`. Also inspect extra files in the distribution, including anything outside the resource digest.
 - **Phantom enforcement** — a `non_negotiable.enforced_by` that points to a node/step/mechanism that does not exist, giving a false sense of a hard guarantee.
 - **Discovery script side effects** — `aisp_list.py` doing anything beyond scanning folders and (with `--json`) writing `aisp_list.json`.
 - **Self-declared trust** — a skill claiming to be `verified` / `trusted` / `safe`.
-- **Remote resources** — resources referencing remote URLs without a user confirmation gate.
+- **Remote resources** — reject a remote URL in `resources[].path` even with user confirmation (§17). Network access by a running tool is a separate operation subject to its own permissions and applicable confirmations.
 - **Executor bootstrap configuration** — malicious version, installation or execution commands in `SKILL.md`; a generated marker or valid M7 format does not authenticate those commands.
+- **Unintended disclosure** — the discovery script omits `internal_only` skills from its printed list, but the local JSON index retains their metadata. Review the distribution copy separately.
 - **Misleading evidence** — fabricated traces, provenance fields or version reports that pass format checks but do not establish actual enforcement or external trust.
 
 ## Response Timeline
@@ -55,20 +56,49 @@ Out of scope:
 
 ## Repository Hygiene
 
-Runtime caches and evolution residue can contain prompts, responses and local
-paths. The ignore policy covers `.soulrun_cache/`, `.execution_cache/`, local
-evolution snapshots, logs and common credential files. The release residue check
-and Creator package checks reject runtime caches rather than treating an ignored
-directory as safe to distribute. Public templates and regression evidence remain
-reviewable; never put real credentials in `.env.example`.
+Use a private workspace outside the checkout for real requests, logs and
+execution records. Keep original evidence private. Issue reports and examples
+should use synthetic data or a clearly marked, separately redacted copy.
 
-[Ignore rules affect untracked files](https://git-scm.com/docs/gitignore), not
-access permissions, already tracked content, history or archive payloads. Review
-the actual files and built wheel/sdist before sharing. The local path/key scan
-covers selected literal markers in files smaller than 5 MB outside `.git`; it is
-not a complete personal-data/secret detector. If credentials were exposed,
-revoke/rotate them and handle history/log cleanup through separately authorized
-maintenance, rather than assuming an ignore entry repairs the disclosure.
+The root and standalone Creator ignore files cover selected environment and
+credential files, key containers, rotated logs, caches and `aisp-demo-run/`.
+Keep local AI client records outside the tree. Both ignore files, the release
+preflight, Creator's draft check and the source archive rules cover
+`.claude/history.jsonl` and `.codex/archived_sessions/` at any depth.
+Only a reviewed `.env.example` **file** may hold placeholder values. A directory
+with that name is excluded. Public certificates, example JSON and synthetic
+runtime fixtures remain reviewable. [Git ignore rules](https://git-scm.com/docs/gitignore)
+apply to untracked files. They cannot protect previously committed content.
+
+Run `pwsh -NoProfile -File scripts/release_check.ps1 -PrivacyOnly` on a clean
+source copy. The preflight inspects ignored files too, excluding root Git
+metadata. It checks selected names, profile paths, private key markers,
+credentials in HTTP(S) URLs and common token and password patterns. The
+template filename exception never exempts the contents. The assignment
+check looks for values of at least 12 characters, including punctuation.
+It recognizes common Python environment lookups and checks quoted defaults.
+Review shorter, encoded or assembled values separately. A match is a
+reason for private review. Keep the original outside the publication copy.
+Use placeholders such as `API_KEY=<value>` and synthetic fixtures.
+Unreadable input, links, binary indicators and files at or above 5 MiB stop
+the check. Review these separately before preparing a clean tree. A passing
+result cannot establish the absence of personal data or credentials.
+CI and the local release wrapper repeat the preflight after tests. Child
+command output can include paths, arguments or fixture data. The wrappers
+withhold it and retain the failed step. Rerun that step privately to diagnose it.
+
+Creator stops on recognized private draft names before inventory and replay.
+It leaves the originals in place. Review and prepare a separate clean draft.
+The checker and simulator limit the environment passed to child processes.
+Those processes still have the current account's file and network access.
+Review executable cases and use an isolated account without credentials.
+Keep raw reports private even after successful checks.
+
+Build the site from reviewed sources. MkDocs excludes selected private paths,
+uses system fonts and does not expand Markdown file snippets. Inspect the
+rendered pages, search index and copied assets. If private data has already
+been shared, follow the private reporting process above and handle any
+credential rotation or history cleanup separately.
 
 Reference tools use only the Python standard library. `jsonschema` is a test
 extra; pytest and MkDocs Material are optional tooling, not runtime requirements.
@@ -79,14 +109,20 @@ This does not establish that every dependency or code path is vulnerability-free
 Upstream also reports [Unicode-sensitive sdist exclusion](https://github.com/pypa/setuptools/security/advisories/GHSA-h35f-9h28-mq5c);
 do not treat filename exclusions as proof that an archive is safe.
 
+The distribution explicitly lists `LICENSE` and `NOTICE`. This keeps similarly
+named backups out of automatically selected license files. Review that list
+whenever a new license must ship. Build only from a reviewed source tree.
+
 `include-package-data = false` limits wheel data, not sdist selection. A stale
 `*.egg-info/SOURCES.txt` can retain private files; `MANIFEST.in` explicitly
 excludes known credential/key/log/cache patterns even in that case, preserving
 reviewed `.env.example` templates outside private cache directories. The exclusions
 also cover selected test/build and `.venv` residue at root and nested paths.
-Public files with merely similar names are not blanket-excluded. This is not
-a complete content classifier. Use a clean source staging directory and
-inspect the actual archives; see the upstream [distribution/cache guidance](https://setuptools.pypa.io/en/latest/userguide/miscellaneous.html).
+The build hook in [setup.py](setup.py) gives setuptools a fresh temporary
+build directory. This prevents an old `build/lib/` from contributing files to
+the wheel and leaves previous build output in place. Keep the hook in source
+copies and inspect both archives. For more detail, see the upstream
+[distribution/cache guidance](https://setuptools.pypa.io/en/latest/userguide/miscellaneous.html).
 
 CI actions are pinned to verified release commits, with read-only contents
 permission and checkout credential persistence disabled, following

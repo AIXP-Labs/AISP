@@ -4,8 +4,62 @@ site_url: https://aisp.dev
 repo_url: https://github.com/AIXP-Labs/AISP
 repo_name: AISP
 
+# Keep private files out of rendered pages, search and copied assets.
+exclude_docs: |
+  .*
+  /templates/
+  aisp-demo-run/
+  __pycache__/
+  venv/
+  env/
+  build/
+  dist/
+  site/
+  htmlcov/
+  coverage.xml
+  Thumbs.db
+  desktop.ini
+  *.py[cod]
+  *.egg-info/
+  _netrc
+  credentials.json
+  secrets.json
+  secrets.yaml
+  secrets.yml
+  credentials.yaml
+  credentials.yml
+  secrets.toml
+  pip.conf
+  pip.ini
+  *.har
+  *.jks
+  *.keystore
+  *.kdbx
+  *.env
+  settings.local.json
+  *.key
+  *.ppk
+  *.p12
+  *.pfx
+  private.pem
+  *.private.pem
+  id_rsa
+  id_dsa
+  id_ecdsa
+  id_ecdsa_sk
+  id_ed25519
+  id_ed25519_sk
+  *.log
+  *.log.*
+  *.bak
+  *.orig
+  *.swp
+  *.swo
+  *~
+
 theme:
   name: material
+  font: false
   palette:
     - scheme: default
       primary: indigo
@@ -46,6 +100,11 @@ nav:
   - Guides:
     - Getting Started: guides/getting-started.md
     - First AISP Skill: guides/first-aisp-skill.md
+    - 创建第一个 AISP 技能: guides/first-aisp-skill_CN.md
+    - Convert a Skill: guides/convert-a-skill.md
+    - 转换普通技能: guides/convert-a-skill_CN.md
+    - Run Your First Skill: guides/run-your-first-skill.md
+    - 第一次运行: guides/run-your-first-skill_CN.md
     - Discovering Skills: guides/discovering-skills.md
     - Conformance Walkthrough: guides/conformance-walkthrough.md
     - 一致性检查指南: guides/conformance-walkthrough_CN.md
@@ -71,6 +130,7 @@ nav:
     - ADR-004 enforced_by Policy-as-Code: adrs/adr-004-enforced_by-policy-as-code.md
     - ADR-005 Complementary to Agent Skills: adrs/adr-005-complementary-to-agent-skills.md
     - ADR-006 Axiom 0 Immutability: adrs/adr-006-axiom-0-immutability.md
+    - ADR-007 V1.0.0 Conformance and Migration: adrs/adr-007-v1-conformance-and-migration.md
 
 markdown_extensions:
   - admonition
@@ -85,7 +145,6 @@ markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
-  - pymdownx.snippets
   - tables
   - attr_list
   - md_in_html

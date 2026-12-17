@@ -42,7 +42,7 @@ service AISPSkillService {
   rpc GetSkill(GetSkillRequest) returns (Skill) {}
 
   // Checks an AISP skill against the AISP_Standard conformance rules
-  // (M1-M7 skill conformance, R1-R7 runtime conformance where applicable).
+  // (M1-M7 skill conformance, R1-R8 runtime conformance where applicable).
   // Returns a structured conformance report.
   rpc CheckConformance(CheckConformanceRequest) returns (ConformanceReport) {}
 
@@ -111,7 +111,7 @@ message Skill {
 
 // The skill contract — a real object in the user message.
 message SkillContract {
-  // MUST match the versioned aisp.skill.v<major> form (currently aisp.skill.v1).
+  // The versioned aisp.skill.v<major> form MUST be exactly aisp.skill.v1 in V1.0.0.
   string profile = 1;
   // Triggering metadata.
   Invocation invocation = 2;
@@ -138,10 +138,10 @@ message Invocation {
 message NonNegotiable {
   // The natural-language declaration (policy-as-prompt; soft).
   string rule = 1;
-  // The enforcement binding (policy-as-code; hard). MUST point to a mechanism
+  // The binding MUST point to a mechanism
   // that exists in the skill. Grammar:
   //   "<node>.stepN:<mechanism>"  (e.g. "interpret.step1:sys.assert")
-  //   "aisop.main"                 (enforced by graph topology)
+  //   "aisop.main"                 (checks graph presence, not rule meaning)
   //   "tools"                      (enforced by the tools allow-list,
   //                                 hard only when the runtime enforces it)
   string enforced_by = 2;

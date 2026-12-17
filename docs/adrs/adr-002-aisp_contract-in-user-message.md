@@ -4,6 +4,8 @@
 
 Accepted
 
+> **Scope.** [ADR-007](adr-007-v1-conformance-and-migration.md) amends the validation and delivery assumptions below. The contract stays in the user message. Its location alone cannot show which model contexts received it.
+
 ## Context
 
 A skill needs a contract: the metadata a consumer must know *before and during* execution — when to trigger it, its red lines, its discovery tags, its risk, its resource inventory. Earlier drafts (the `06`–`12` documents) struggled with *where* and *in what form* this contract should live. Several options were tried:
@@ -19,21 +21,21 @@ The core question: how do we expose the contract directly in the model's context
 **The skill contract is `user.content.aisp_contract` — a real JSON object in the user message.**
 
 1. It is a real object — no escaping, no string/object dual form, no JSON-in-string.
-2. It lives in the **user message** because that is the model's live content this turn: the model reads it directly (like an Agent Skills `SKILL.md` loaded into context), without depending on a separate runtime "render" step.
+2. The **user message** carries the contract alongside the program. R3 requires the executor to supply the unchanged contract and original entry to each working context, including each sub-agent, before its first step. Verify that a supplied reference was read. Keep the contract available when composing user-facing text, including the final answer.
 3. The `instruction` is the strong directive `"STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main"` — it names the contract for obedience.
 4. `system_prompt` returns to its AISOP meaning (it MAY be empty; it does not carry the contract). Program identity stays in `system.content` (`summary` / `description` / `version` / `license`).
-5. This is allowed without changing AISOP Core because `aisp_contract` is an AISP-owned field and AISOP tolerates unknown keys on `user.content` (open-world validation, R4). An AISOP runtime ignores it; an AISP-aware runtime reads it.
+5. AISOP open-world validation tolerates AISP-owned fields. Check the exact entry, protocol and profile on the original. For the §4.3 language check, replace only `user.content.instruction` with `RUN aisop.main` in memory and retain all original errors. Never save or run the copy. Separately, R4 requires the executor to recognize the original AISP identity, accept the additional fields in both message contents and explicitly reject an invalid entry or contract without falling back to ordinary AISOP.
 
-The one-line principle: *the user-message contract provides direct context visibility; a conforming runtime must enforce the bound mechanisms. Visibility is not proof of understanding, and a binding is not proof of execution. Both layers are required.*
+A conforming runtime must supply the contract and enforce the applicable checks. Availability alone cannot prove understanding or execution.
 
 ## Consequences
 
 ### What becomes easier
 
 - **No JSON-in-string**: the contract is a clean object — directly parseable by the discovery script, the registry, and any AISP-aware runtime.
-- **No rendering gamble**: because the contract is in the user message, the model reads it directly; the runtime does not need a special render step.
+- Keeping the contract next to the program lets the executor pass the original object to each working context.
 - **Clean `system_prompt`**: `system_prompt` returns to its proper role (behavioral guidance or empty), with no contract baggage.
-- **Soft-read + hard-stop layering**: the model reads the red lines (soft) and `sys.*` enforces them (hard) — independent of whether the model "remembers."
+- The model reads the rules. The executor must actually perform bound assertions and confirmations when reached (R2).
 
 ### What becomes harder
 

@@ -1,31 +1,78 @@
+# Use the tool guide in the sdist. The checkout README requires the whole repository.
+exclude README.md
+include tools/README.md
+
+# Remove automatically discovered and stale repository tests before adding the offline suite.
+exclude tests/test_*.py
+include tests/test_conformance.py tests/conformance/README.md tests/conformance/cases.json tests/conformance/runtime.json
+
 # Ignore policy and wheel package-data settings do not filter stale sdist lists.
-global-exclude .env .env.* .pypirc .netrc _netrc id_rsa id_ed25519 *.private.pem *.p12 *.pfx *.log *.bak *.orig *.py[cod]
+global-exclude .env .env.* .envrc .pypirc .npmrc .netrc _netrc .git-credentials credentials.json secrets.json
+global-exclude secrets.yaml secrets.yml *.env settings.local.json *.key *.ppk *.p12 *.pfx private.pem *.private.pem id_rsa id_dsa
+global-exclude id_ecdsa id_ecdsa_sk id_ed25519 id_ed25519_sk *.log *.log.* *.bak *.orig *.swp *.swo *~ *.py[cod]
+global-exclude .credentials.json credentials.yaml credentials.yml secrets.toml .pgpass .my.cnf pip.conf pip.ini .claude.json *.har *.jks *.keystore *.kdbx
+global-exclude .coverage .coverage.* coverage.xml .DS_Store Thumbs.db desktop.ini
+exclude .codex/auth.json .codex/history.jsonl .claude/history.jsonl
+global-exclude **/.codex/auth.json **/.codex/history.jsonl **/.claude/history.jsonl
+# Restore template files first, then exclude private directories at every depth.
 global-include .env.example
 prune .git
-prune .secrets
-prune .ssh
-prune .soulrun_cache
-prune .execution_cache
-prune .evolution_snapshot
-prune .version_history
-prune __pycache__
-prune .pytest_cache
-prune .mypy_cache
-prune .ruff_cache
-prune .venv
-prune build
-prune dist
 prune **/.git
+prune .env
+prune **/.env
+prune .env.*
+prune **/.env.*
+prune .idea
+prune **/.idea
+prune .vscode
+prune **/.vscode
+prune site
+prune **/site
+prune htmlcov
+prune **/htmlcov
+prune .codex/sessions
+prune **/.codex/sessions
+prune .codex/archived_sessions
+prune **/.codex/archived_sessions
+prune .claude/projects
+prune **/.claude/projects
+prune .secrets
 prune **/.secrets
+prune .ssh
 prune **/.ssh
+prune .aws
+prune **/.aws
+prune .gnupg
+prune **/.gnupg
+prune .kube
+prune **/.kube
+prune .docker
+prune **/.docker
+prune .soulrun_cache
 prune **/.soulrun_cache
+prune .execution_cache
 prune **/.execution_cache
+prune .evolution_snapshot
 prune **/.evolution_snapshot
+prune .version_history
 prune **/.version_history
+prune aisp-demo-run
+prune **/aisp-demo-run
+prune __pycache__
 prune **/__pycache__
+prune .pytest_cache
 prune **/.pytest_cache
+prune .mypy_cache
 prune **/.mypy_cache
+prune .ruff_cache
 prune **/.ruff_cache
+prune .venv
 prune **/.venv
+prune venv
+prune **/venv
+prune env
+prune **/env
+prune build
 prune **/build
+prune dist
 prune **/dist

@@ -5,9 +5,9 @@
 
 The skill contract is the lean metadata tier (Tier S). It holds only what the execution tier cannot express, or what a consumer needs to know **before and during** invocation: when to trigger, the red lines, discovery tags, risk, and the resource inventory. Everything else — role, principles, knowledge, failure handling, structured output — lives in `functions` / `sys.*` (Tier A).
 
-Because the contract sits in the user message, the model reads it directly this turn. The sibling `instruction` (`"STRICTLY OBEY aisp_contract; …; then RUN aisop.main"`) names it for obedience.
+The executor must deliver the original entry and complete business contract to every working model context, including sub-agents, before its first step. Verify that any supplied reference has been read. Keep the contract available through the final answer (R3).
 
-> **Machine-readable schema.** This contract is formally specified by [`schemas/aisp-contract-v1.schema.json`](https://github.com/AIXP-Labs/AISP/blob/main/schemas/aisp-contract-v1.schema.json) (JSON Schema draft 2020-12). It declares `profile` / `invocation` / `non_negotiable` as required, enforces the versioned `profile` form `aisp.skill.v<major>` and the `enforced_by` grammar, and constrains the `risk_level` and resource `mode` / `scope` enums plus the optional resource `sha256` field.
+> **Machine-readable schema.** The [contract schema](https://github.com/AIXP-Labs/AISP/blob/main/schemas/aisp-contract-v1.schema.json) (JSON Schema draft 2020-12) checks the contract object, including the shape of bindings and resource declarations. A binding can match its pattern yet name a missing step. Validate the complete skill to check the graph, functions, actual files and declared digests.
 
 ---
 
@@ -15,14 +15,18 @@ Because the contract sits in the user message, the model reads it directly this 
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `profile` | string | MUST | Contract schema marker — `"aisp.skill.v1"`; detected by the `aisp.skill.` prefix |
+| `profile` | string | MUST | Exactly `aisp.skill.v1` |
 | `invocation` | object | MUST | Triggering metadata (before-execution) |
-| `non_negotiable` | array | MUST | Red lines bound to real enforcement mechanisms |
+| `non_negotiable` | non-empty array of objects | MUST | Rules and the references checked by M4 |
 | `discovery` | object | SHOULD | Registry / routing metadata |
 | `risk_level` | string | SHOULD | Single risk grade |
 | `resources` | array | MAY | Resource inventory (declared, not used here) |
 
-> **Shape rule.** `aisp_contract` is a real object. It MUST NOT appear as an escaped JSON string, and MUST NOT be carried by `system_prompt`. It is an AISP-owned key tolerated by AISOP's open-world validation (R4).
+> **Shape rule.** `aisp_contract` is a real object. It MUST NOT appear as an escaped JSON string, and MUST NOT be carried by `system_prompt`. It is an AISP-owned member of `user.content`.
+
+Check the exact protocol, entry sentence and profile on the original. AISOP open-world validation tolerates additional fields. For the standalone language check (§4.3), change only `user.content.instruction` to `RUN aisop.main` in memory and retain the original diagnostics. Never save or execute the copy.
+
+R4 requires the executor to recognize the original AISP identity, accept additional AISP fields in both message contents and reject a bad entry or contract explicitly without fallback.
 
 ---
 
@@ -33,8 +37,8 @@ Because the contract sits in the user message, the model reads it directly this 
 | Required | MUST |
 | Type | string |
 | Value | `"aisp.skill.v1"` |
-| Detection | A runtime identifies an AISP skill when `profile` starts with `aisp.skill.` |
-| Compatibility | Only a major change (`v1` → `v2`) is incompatible |
+| Detection | Check the declared AISP protocol, entry, and exact profile together. |
+| Compatibility | This revision accepts `aisp.skill.v1` only. Review other package rules independently. |
 
 ---
 
@@ -44,17 +48,21 @@ Triggering is decided **before** execution ("should this skill start at all?"), 
 
 | Sub-field | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `mode` | string | SHOULD | `"manual_only"` \| `"auto_or_manual"` \| `"auto_preferred"` \| `"internal_only"` |
-| `when_to_use` | array of strings | MUST | Structured, routable trigger conditions |
-| `when_not_to_use` | array of strings | MUST | Disabling boundary; **wins over `when_to_use` on conflict** |
+| `mode` | string | SHOULD | `manual_only`, `auto_or_manual`, `auto_preferred` or `internal_only` |
+| `when_to_use` | non-empty array of strings | MUST | Trigger conditions |
+| `when_not_to_use` | non-empty array of strings | MUST | Exclusions take precedence even when a trigger matches. |
 
-**Routing logic**: does the request match `when_to_use`? does it hit `when_not_to_use`? On conflict, `when_not_to_use` wins; if uncertain, ask the user. `when_to_use` SHOULD NOT be over-broad.
+Evaluate both arrays in full before execution. Exclusions still apply when a user names the skill. Ask if the request is ambiguous. Invocation alone does not authorize a business action.
+
+Omission means `auto_or_manual`. `auto_preferred` requests priority among matches. `manual_only` requires an explicit request by name. Keep `internal_only` entries in the author's internal index, exclude them from external discovery and allow only explicit requests by name in the verified internal context.
 
 ```json
-"invocation": {
-  "mode": "auto_or_manual",
-  "when_to_use": ["cast an I Ching reading", "interpret a hexagram"],
-  "when_not_to_use": ["medical, legal, or financial decisions needing a professional", "no question provided"]
+{
+  "invocation": {
+    "mode": "auto_or_manual",
+    "when_to_use": ["cast an I Ching reading", "interpret a hexagram"],
+    "when_not_to_use": ["medical, legal, or financial decisions needing a professional", "no question provided"]
+  }
 }
 ```
 
@@ -62,24 +70,26 @@ Triggering is decided **before** execution ("should this skill start at all?"), 
 
 ## non_negotiable
 
-A red line = a natural-language declaration (`rule`) bound to a real enforcement mechanism (`enforced_by`). This declaration ↔ enforcement binding is AISP's core differentiator from prose skills.
+Each red line pairs a natural-language rule with a reference that M4 can check.
 
 | Sub-field | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `rule` | string (NL) | MUST | The red line, stated in natural language (policy-as-prompt; soft) |
-| `enforced_by` | string | MUST | Binding to a real mechanism (policy-as-code; hard when `sys.*`-backed) |
+| `rule` | non-empty string | MUST | The red line in natural language |
+| `enforced_by` | string | MUST | A specific assertion or confirmation step, the main graph or the restricted tool list |
 
-See the [enforced_by Grammar](enforced_by-grammar.md) reference for the full binding grammar. Each `enforced_by` MUST point to a mechanism that actually exists in the skill (conformance rule **M4**). Step bindings use numeric execution steps (`step1`, `step2`, ...); metadata keys such as `step_note` do not count.
+See the [binding grammar](enforced_by-grammar.md). A step binding requires a reachable, complete `sys.assert` or `sys.io.confirm` call matching the named mechanism. A bound assertion needs a quoted AISOP expression containing a variable reference. Partial graph analysis leaves reachability unverified. A path that exists need not be taken.
 
 ```json
-"non_negotiable": [
-  { "rule": "Follow RUN aisop.main; never interpret before casting.", "enforced_by": "aisop.main" },
-  { "rule": "Do not interpret without a cast hexagram.", "enforced_by": "interpret.step1:sys.assert" },
-  { "rule": "The reading must state it is for reflection, not deterministic prediction.", "enforced_by": "interpret.step4:sys.assert" }
-]
+{
+  "non_negotiable": [
+    { "rule": "Follow RUN aisop.main; never interpret before casting.", "enforced_by": "aisop.main" },
+    { "rule": "Do not interpret without a cast hexagram.", "enforced_by": "interpret.step1:sys.assert" },
+    { "rule": "The reading must state it is for reflection, not deterministic prediction.", "enforced_by": "interpret.step4:sys.assert" }
+  ]
+}
 ```
 
-> Do NOT name a declarative rule field `assert` — `assert` is already `sys.assert`, a deterministic hard check (opposite semantics). Hardness comes from `enforced_by → sys.*`.
+> In this example `aisop.main` guides the model. M4 checks only the presence of the graph for that binding. The two `sys.assert` steps check specific values. Verify their actual execution (R2). A tool restriction requires actual permission enforcement (R6).
 
 ---
 
@@ -93,7 +103,9 @@ See the [enforced_by Grammar](enforced_by-grammar.md) reference for the full bin
 Used by `aisp_list.json`, the registry, and routing. May be omitted when there is no registry.
 
 ```json
-"discovery": { "category": "culture", "tags": ["yijing", "iching", "divination", "hexagram"] }
+{
+  "discovery": { "category": "culture", "tags": ["yijing", "iching", "divination", "hexagram"] }
+}
 ```
 
 ---
@@ -104,17 +116,10 @@ A single risk grade for trust / registry. Fine-grained governance comes from `sy
 
 | Value | Meaning |
 |-------|---------|
-| `low` | Read-only / analysis |
-| `medium` | Writes locally |
-| `high` | Delete / deploy / exfiltrate |
-| `critical` | Mandatory human review or no autonomy |
-
-**Semantic definitions:**
-
-- **low** = read-only analysis or generation.
-- **medium** = local file writes, local scripts, non-destructive changes.
-- **high** = deletion, deployment, external sending, credentials, production impact.
-- **critical** = legal / medical / financial / physical-safety or irreversible high-impact action.
+| `low` | Read-only analysis or generation |
+| `medium` | Local writes, local scripts or non-destructive changes |
+| `high` | Deletion, deployment, external transmission, credentials or production impact |
+| `critical` | Legal, medical, financial or physical-safety matters, or irreversible high-impact actions. Human review is required or autonomous execution is disabled. |
 
 > `risk_level` is routing/governance metadata, NOT a hard enforcement mechanism — enforcement is via `sys.io.confirm` / `sys.assert` / tools / runtime policy.
 
@@ -126,26 +131,32 @@ A single risk grade for trust / registry. Fine-grained governance comes from `sy
 
 | Sub-field | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `id` | string | MUST | Resource identifier |
+| `id` | non-empty string | MUST | Resource identifier |
 | `path` | string | MUST | Relative path. `scope:skill` is relative to the skill folder; `scope:shared` is relative to `_shared/`. No `../` escape (M5 / SE1). |
-| `kind` | string | MUST | **Open vocabulary**: `data` / `script` / `reference` / `asset` / `template` / … |
+| `kind` | string | MUST | Open vocabulary, for example `data`, `script` or `template`. The reference validator rejects the empty string. |
 | `mode` | string | MUST | **Controlled enum**: `read_only` / `execute_only` / `read_and_execute` (gates behavior) |
 | `when` | string | MAY | When to load |
 | `scope` | string | MAY | `skill` (default) / `shared` |
-| `sha256` | string | MAY | Content hash for supply-chain integrity |
-| `requires_tools` | array | MAY | Tools a script needs (least authority) |
+| `sha256` | string | MAY | SHA-256 of the original file bytes, encoded as 64 hexadecimal digits, upper or lower case |
+| `requires_tools` | array of strings | MAY | Tools the script needs. This list grants no permissions. |
+
+Use an existing regular file with the exact spelling in the declared scope. Reject remote addresses and parent-directory segments. To compare paths, treat backslashes as slashes, collapse repeated separators and remove single-dot segments. Preserve case and dotfiles. For example, `data/./terms.md` and `data/terms.md` collide even if one is shared and the other is local. Distinct paths to one file must agree on mode (§§13 and 17).
+
+Check supplied digests in every mode. The executor repeats the resource checks before use. To distribute a skill on its own, copy its shared files into the skill folder, switch their scope to `skill` and update paths, references and digests. Regenerate the [skill README](generated-readme.md) after changing declared resources.
 
 > Note the asymmetry: `kind` is an **open vocabulary** (extend freely), while `mode` is a **closed enum** (the security gate). A file present in the folder but **not** declared in `resources` is an unknown surface — a validator SHOULD warn (threat ST2).
 
-> **Resource integrity (`sha256`).** Resource entries SHOULD include `sha256` when distributed through a registry (supply-chain integrity). It is OPTIONAL and omitted from the in-repo example skills to keep them clean; a registry records and verifies it at publication time (`resources_sha256`).
+> **Resource integrity (`sha256`).** Resource entries SHOULD include `sha256` when distributed through a registry (supply-chain integrity). The field is OPTIONAL. In `stock_analysis_aisp`, the sample prices, indicator script and finance glossary carry digests. The runtime trace has no digest in the contract. A registry records and verifies resource digests at publication time (`resources_sha256`).
 
 ```json
-"resources": [
-  { "id": "hexagrams", "path": "data/hexagrams.json", "kind": "data", "mode": "read_only" },
-  { "id": "interpretation_guide", "path": "data/interpretation_guide.md", "kind": "reference", "mode": "read_only", "when": "interpreting the hexagram" },
-  { "id": "valuation", "path": "scripts/valuation.py", "kind": "script", "mode": "execute_only", "requires_tools": ["shell"] },
-  { "id": "finance_terms", "path": "finance_terms.md", "kind": "reference", "mode": "read_only", "scope": "shared" }
-]
+{
+  "resources": [
+    { "id": "hexagrams", "path": "data/hexagrams.json", "kind": "data", "mode": "read_only" },
+    { "id": "interpretation_guide", "path": "data/interpretation_guide.md", "kind": "reference", "mode": "read_only", "when": "interpreting the hexagram" },
+    { "id": "valuation", "path": "scripts/valuation.py", "kind": "script", "mode": "execute_only", "requires_tools": ["shell"] },
+    { "id": "common_terms", "path": "common_terms.md", "kind": "reference", "mode": "read_only", "scope": "shared" }
+  ]
+}
 ```
 
 ---

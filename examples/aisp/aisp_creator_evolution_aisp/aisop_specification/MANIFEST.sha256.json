@@ -1,21 +1,61 @@
 {
   "manifest_version": "1.0",
   "directory": "aisop_specification",
-  "snapshot_date": "2026-06-22",
-  "source_url": "https://github.com/AIXP-Labs/AISoP/tree/main/specification",
-  "source_commit": "4e643cee42e47c4e42901b181d6c4b788d085043",
+  "snapshot_date": "2026-12-12",
+  "source_url": "https://github.com/AIXP-Labs/AISOP/tree/646b121c6e2a3800eb3f71a46ab02f73db5988c7/specification",
+  "source_commit": "646b121c6e2a3800eb3f71a46ab02f73db5988c7",
+  "snapshot_state": "release",
+  "snapshot_note": "From the AISOP v1.0.0 tag. The relative links to the external reference directory now point to the same release.",
   "scope": "complete contents copied from the source specification directory; README.md and this manifest are local snapshot metadata",
   "trust_boundary": "sha256 values provide local integrity evidence only; they do not prove upstream trust, safety, or provenance",
   "files": [
     {
       "path": "aisop-spec_CN.md",
-      "bytes": 36703,
-      "sha256": "5156dfcc00bb9f328b9457392f69f2618516508231d42cf07f23f565e8ecb6b6"
+      "bytes": 110856,
+      "sha256": "35a3a7ee88d556b36276e8b78d229036822998de25bf9785aa089a9efdef603b"
     },
     {
       "path": "aisop-spec.md",
-      "bytes": 38914,
-      "sha256": "c03add9fdb673ae5d28c514182c97878bc0a31ba6a94f788681535ae374c2b1a"
+      "bytes": 123344,
+      "sha256": "d9c5c4e628a4e11c427d77abb10a9e4f8483ea4323de9278d40aa14560aed24d"
+    }
+  ],
+  "source_files": [
+    {
+      "path": "aisop-spec_CN.md",
+      "bytes": 110700,
+      "sha256": "303f8f890c29e2fcf1fc9c6581bd03c6f145304b18dd96c3dab8c2489e57cb61"
+    },
+    {
+      "path": "aisop-spec.md",
+      "bytes": 123188,
+      "sha256": "2cc1e8e6dd1fb1fea5b86358743eb74457df985b74eddb2c1ae29d0b319f9753"
+    }
+  ],
+  "link_projections": [
+    {
+      "file": "aisop-spec_CN.md",
+      "source_href": "../reference/compatibility.md#december-static-reference-checks",
+      "snapshot_href": "https://github.com/AIXP-Labs/AISOP/blob/646b121c6e2a3800eb3f71a46ab02f73db5988c7/reference/compatibility.md#december-static-reference-checks",
+      "source_sha256": "543788f330461318bba4645fbf9a883d398cc77342f8e489270f2d9899023be7"
+    },
+    {
+      "file": "aisop-spec_CN.md",
+      "source_href": "../reference/python/example_subgraphs.aisop.json",
+      "snapshot_href": "https://github.com/AIXP-Labs/AISOP/blob/646b121c6e2a3800eb3f71a46ab02f73db5988c7/reference/python/example_subgraphs.aisop.json",
+      "source_sha256": "6f60f6ac622ff3ac2254b5569e86563779abb9d3ccf7e348828735e0c2d8b7b4"
+    },
+    {
+      "file": "aisop-spec.md",
+      "source_href": "../reference/compatibility.md#december-static-reference-checks",
+      "snapshot_href": "https://github.com/AIXP-Labs/AISOP/blob/646b121c6e2a3800eb3f71a46ab02f73db5988c7/reference/compatibility.md#december-static-reference-checks",
+      "source_sha256": "543788f330461318bba4645fbf9a883d398cc77342f8e489270f2d9899023be7"
+    },
+    {
+      "file": "aisop-spec.md",
+      "source_href": "../reference/python/example_subgraphs.aisop.json",
+      "snapshot_href": "https://github.com/AIXP-Labs/AISOP/blob/646b121c6e2a3800eb3f71a46ab02f73db5988c7/reference/python/example_subgraphs.aisop.json",
+      "source_sha256": "6f60f6ac622ff3ac2254b5569e86563779abb9d3ccf7e348828735e0c2d8b7b4"
     }
   ]
 }

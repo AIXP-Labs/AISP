@@ -13,8 +13,8 @@
   "properties": {
     "profile": {
       "type": "string",
-      "description": "Versioned contract schema marker: aisp.skill.v<major> (currently v1). Prefix-based runtime recognition alone does not validate this required form; changing major is incompatible.",
-      "pattern": "^aisp\\.skill\\.v[0-9]+$"
+      "description": "AISP V1.0.0 requires the exact contract profile.",
+      "const": "aisp.skill.v1"
     },
     "invocation": {
       "type": "object",
@@ -69,7 +69,7 @@
           "enforced_by": {
             "type": "string",
             "description": "Binding to a real mechanism: 'aisop.main' | 'tools' | '<node>.stepN:<mechanism>'. The step segment must be a numeric execution step such as step1.",
-            "pattern": "^(aisop\\.main|tools|[A-Za-z0-9_]+\\.step[1-9][0-9]*:sys\\.[A-Za-z0-9_.]+)$"
+            "pattern": "^(aisop\\.main|tools|[A-Za-z0-9_]+\\.step[1-9][0-9]*:sys\\.(assert|io\\.confirm))$"
           }
         }
       },

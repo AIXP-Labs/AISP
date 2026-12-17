@@ -1,6 +1,7 @@
 """Malformed metadata must fail cleanly and discovery must stay confined."""
 import ast
 import copy
+from email.parser import BytesParser
 import importlib.metadata
 import importlib.util
 import json
@@ -32,6 +33,7 @@ class InputBoundaryTests(unittest.TestCase):
         self.assertEqual(config["build-system"]["build-backend"], "setuptools.build_meta")
         self.assertEqual(config["project"]["license"], "Apache-2.0")
         self.assertFalse(config["project"].get("dependencies"))
+        self.assertEqual(config["project"]["optional-dependencies"]["soulrun"], ["soulrun>=1.0.4"])
         self.assertFalse(config["tool"]["setuptools"]["include-package-data"])
         requires = config["build-system"]["requires"]
         self.assertEqual(len(requires), 1)
@@ -57,17 +59,42 @@ class InputBoundaryTests(unittest.TestCase):
             unavailable("archive regression requires setuptools >= the declared build floor; global environment unchanged")
         private = [".env", ".env.production", ".pypirc", ".netrc", "_netrc", "keys/id_rsa", "keys/id_ed25519",
                    "tools/cache.private.pem", "keys/key.p12", "keys/key.pfx", "logs/trace.log", "note.bak", "note.orig"]
-        pruned_dirs = (".git", ".secrets", ".ssh", ".soulrun_cache", ".execution_cache",
+        # Setuptools may add license-like files again after MANIFEST.in filtering.
+        private += ["AUTHORS.bak", "NOTICE.private.log", ".codex/auth.json", ".codex/history.jsonl",
+                    "tools/vendor/.codex/auth.json", "tools/vendor/.codex/history.jsonl",
+                    ".claude/history.jsonl", "tools/vendor/.claude/history.jsonl",
+                    ".coverage", "docs/.coverage.test", "coverage.xml", "docs/.DS_Store",
+                    "tools/Thumbs.db", "desktop.ini"]
+        private.extend("tools/vendor/" + filename for filename in (
+            ".credentials.json", "credentials.yaml", "credentials.yml", "secrets.toml", ".pgpass",
+            ".my.cnf", "pip.ini", "pip.conf", ".claude.json", "session.har", "test.jks", "app.keystore", "vault.kdbx",
+            ".envrc", ".env~", "production.env", ".npmrc", ".git-credentials",
+            "credentials.json", "secrets.json", "secrets.yaml", "secrets.yml", "settings.local.json",
+            "id_dsa", "id_ecdsa", "id_ecdsa_sk", "id_ed25519_sk", "private.pem", "demo.key",
+            "demo.ppk", "debug.log.1", "notes.md~", "draft.swp", "draft.swo",
+        ))
+        pruned_dirs = (".git", ".env.example", ".aws", ".kube", ".docker", ".gnupg", "aisp-demo-run",
+                       "venv", "env", ".secrets", ".ssh", ".soulrun_cache", ".execution_cache",
                        ".evolution_snapshot", ".version_history", "__pycache__", ".pytest_cache",
                        ".mypy_cache", ".ruff_cache", ".venv", "build", "dist")
+        pruned_dirs += (".idea", ".vscode", "site", "htmlcov", ".codex/sessions", ".codex/archived_sessions",
+                        ".claude/projects")
+        for prefix in ("extra/", "extra/nested/"):
+            for folder in (".env", ".env.production"):
+                private.extend(prefix + folder + "/" + name for name in ("notes.md", ".env.example"))
         for folder in pruned_dirs:
-            private.extend(prefix + folder + "/private.json" for prefix in ("", "tools/", "tools/vendor/"))
-            private.extend(prefix + folder + "/.env.example" for prefix in ("", "tools/vendor/"))
+            # A template file and a same-named directory need separate parents.
+            base = "scratch/" if folder == ".env.example" else ""
+            private.extend(base + prefix + folder + "/private.json" for prefix in ("", "tools/", "tools/vendor/"))
+            private.extend(base + prefix + folder + "/.env.example" for prefix in ("", "tools/vendor/"))
         public = [".env.example", "public/.env.example", "evals/runtime-traces/hard-pass.json", "aisp_reports/review.json",
+                  "public/history.jsonl", "public/.claude/history.jsonl.example",
                   "tools/vendor/.soulrun_cache_notes/keep.json", "public/dist-info/keep.json",
-                  "public/id_rsa.pub", "public/certificate.pem", "public/build", "public/dist"]
+                  "public/id_rsa.pub", "public/id_ecdsa.pub", "public/secrets.example.json", "public/message.txt", "public/certificate.pem", "public/build", "public/dist"]
         for folder in pruned_dirs:
-            public.extend(prefix + folder + "_notes/keep.json" for prefix in ("public/near/", "tools/vendor/public/"))
+            near = [prefix + folder + "_notes/keep.json" for prefix in ("public/near/", "tools/vendor/public/")]
+            # .env.example_notes is still a private .env.* directory, not a template file.
+            (private if folder == ".env.example" else public).extend(near)
         marker = b"AISP_SYNTHETIC_PRIVATE_ARCHIVE_CANARY"
         code = r'''
 from pathlib import Path
@@ -90,49 +117,94 @@ getattr(build_meta, sys.argv[2])(destination)
         with tempfile.TemporaryDirectory(prefix="aisp-archive-regression-") as tmp:
             source = Path(tmp) / "source"
             source.mkdir()
-            for name in ("pyproject.toml", "README.md", "LICENSE", "NOTICE", "MANIFEST.in"):
+            for name in ("pyproject.toml", "README.md", "LICENSE", "NOTICE", "MANIFEST.in", "setup.py"):
                 shutil.copy2(ROOT / name, source / name)
             shutil.copytree(ROOT / "tools", source / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+            # The real corpus must ship even when it is absent from the stale file list.
+            conformance = ("tests/test_conformance.py", "tests/conformance/README.md",
+                           "tests/conformance/cases.json", "tests/conformance/runtime.json")
+            (source / "tests/conformance").mkdir(parents=True)
+            # Exercise both default test discovery and a repository test in stale SOURCES.txt.
+            repo_tests = [f"tests/{p.name}" for p in (ROOT / "tests").glob("test_*.py")
+                          if p.name != "test_conformance.py"]
+            for name in (*conformance, *repo_tests):
+                shutil.copy2(ROOT / name, source / name)
+            stale = private + public + ["README.md", "tests/test_skill_examples.py"]
             for relative in private + public:
                 path = source / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(marker if relative in private else b"PUBLIC_PLACEHOLDER")
+            # Reused build output can leak even when it is absent from SOURCES.txt.
+            stale_build = source / "build/lib/tools/.env"
+            stale_build.parent.mkdir(parents=True)
+            stale_build.write_bytes(marker)
             egg = source / "aisp_protocol_tools.egg-info"
             egg.mkdir()
             output = Path(tmp) / "dist"
             output.mkdir()
             for hook in ("build_sdist", "build_wheel"):
                 # Each format must filter the stale list itself, not inherit a cleaned list.
-                (egg / "SOURCES.txt").write_text("\n".join(private + public) + "\n", encoding="utf-8")
-                proc = subprocess.run([sys.executable, "-B", "-c", code, str(output), hook, json.dumps(private + public)], cwd=source,
+                (egg / "SOURCES.txt").write_text("\n".join(stale) + "\n", encoding="utf-8")
+                proc = subprocess.run([sys.executable, "-B", "-c", code, str(output), hook, json.dumps(stale)], cwd=source,
                                       env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8"),
                                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
                 self.assertEqual(proc.returncode, 0, hook + "\n" + proc.stdout + proc.stderr)
+            self.assertEqual(stale_build.read_bytes(), marker)
             wheel, = output.glob("*.whl")
             sdist, = output.glob("*.tar.gz")
+            def check_executor_extra(data):
+                metadata = BytesParser().parsebytes(data)
+                self.assertEqual(set(metadata.get_all("License-File", [])), {"LICENSE", "NOTICE"})
+                self.assertIn("soulrun", metadata.get_all("Provides-Extra", []))
+                requirements = metadata.get_all("Requires-Dist", [])
+                executor = [r for r in requirements if r.lower().startswith("soulrun")]
+                self.assertEqual(len(executor), 1)
+                self.assertEqual(executor[0].replace(" ", "").replace("'", '"'), 'soulrun>=1.0.4;extra=="soulrun"')
+
             with zipfile.ZipFile(wheel) as archive:
-                modules = {"tools/" + p.name for p in (ROOT / "tools").glob("*.py")}
-                self.assertEqual({name for name in archive.namelist() if name.startswith("tools/") and name.endswith(".py")}, modules)
+                self.assertFalse(any(name.startswith("tests/") for name in archive.namelist()))
+                scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
+                modules = {"tools/__init__.py", "tools/_aisop_reference.py"}
+                modules.update(command.split(":")[0].replace(".", "/") + ".py" for command in scripts.values())
+                self.assertEqual({name for name in archive.namelist() if name.startswith("tools/")}, modules)
                 for name in modules:
                     self.assertEqual(archive.read(name), (ROOT / name).read_bytes(), name)
                 for name in ("LICENSE", "NOTICE"):
                     matches = [item for item in archive.namelist() if item.endswith(".dist-info/licenses/" + name)]
                     self.assertEqual(len(matches), 1, name)
                     self.assertEqual(archive.read(matches[0]), (ROOT / name).read_bytes(), name)
+                metadata, = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
+                check_executor_extra(archive.read(metadata))
+                guide = (source / "tools/README.md").read_text(encoding="utf-8").strip()
+                self.assertIn(guide, archive.read(metadata).decode("utf-8").replace("\r\n", "\n"))
+                source_only = {(source / name).read_bytes() for name in conformance}
                 for name in archive.namelist():
+                    data = archive.read(name)
                     self.assertNotIn(name, private)
                     self.assertNotIn(name, public)
-                    self.assertNotIn(marker, archive.read(name), name)
-                    self.assertNotIn(b"PUBLIC_PLACEHOLDER", archive.read(name), name)
+                    self.assertNotIn(name, conformance)
+                    self.assertFalse(data in source_only, name)
+                    self.assertNotIn(marker, data, name)
+                    self.assertNotIn(b"PUBLIC_PLACEHOLDER", data, name)
             with tarfile.open(sdist, "r:gz") as archive:
                 members = {m.name.split("/", 1)[1]: m for m in archive.getmembers() if m.isfile()}
+                check_executor_extra(archive.extractfile(members["PKG-INFO"]).read())
                 names = set(members)
-                required = modules | {"pyproject.toml", "README.md", "LICENSE", "NOTICE", "MANIFEST.in"}
+                self.assertEqual({name for name in names if name.startswith("tests/")}, set(conformance))
+                # The checkout README links to files absent from the tools distribution.
+                self.assertNotIn("README.md", names)
+                required = modules | {"pyproject.toml", "tools/README.md", "LICENSE", "NOTICE", "MANIFEST.in", "setup.py", *conformance}
                 self.assertFalse(set(private) & names)
-                self.assertTrue(set(public).issubset(names))
-                self.assertTrue(required.issubset(names))
+                self.assertFalse(set(public) - names, sorted(set(public) - names))
+                self.assertFalse(required - names, sorted(required - names))
                 for name in required:
                     self.assertEqual(archive.extractfile(members[name]).read(), (ROOT / name).read_bytes(), name)
+                guide = archive.extractfile(members["tools/README.md"]).read().decode("utf-8")
+                self.assertIn("python -B -m unittest discover -s tests -p test_conformance.py", guide)
+                self.assertIn("https://github.com/AIXP-Labs/AISP", guide)
+                # This guide is also rendered as wheel metadata outside the checkout.
+                for link in re.findall(r"\]\(([^)]+)\)", guide):
+                    self.assertTrue(link.startswith(("https://", "#")), link)
                 for name in public:
                     self.assertEqual(archive.extractfile(members[name]).read(), b"PUBLIC_PLACEHOLDER", name)
                 for member in archive.getmembers():
@@ -202,7 +274,7 @@ function python {
   for ($index = 0; $index -lt $expected.Count; $index++) {
     if ($args[$index] -isnot [string] -or -not [string]::Equals($args[$index], $expected[$index], [StringComparison]::Ordinal)) { throw 'Unexpected unit-test command arguments' }
   }
-  & $env:AISP_TEST_PYTHON -B -c "import os,sys; assert os.environ.get('AISP_REQUIRE_ARCHIVE_TEST')=='1'; assert os.environ.get('PYTHONDONTWRITEBYTECODE')=='1'; sys.exit(int(sys.argv[1]))" $script:expectedUnitExit
+  & $env:AISP_TEST_PYTHON -B -c "import os,sys; print('child-out-marker'); print('child-err-marker', file=sys.stderr); assert os.environ.get('AISP_REQUIRE_ARCHIVE_TEST')=='1'; assert os.environ.get('PYTHONDONTWRITEBYTECODE')=='1'; sys.exit(int(sys.argv[1]))" $script:expectedUnitExit
   $global:LASTEXITCODE = $LASTEXITCODE
 }
 $unicodeState = 'caller-' + [char]0x200b + 'original'
@@ -251,6 +323,8 @@ exit 0
                                       cwd=tmp, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 self.assertIn("RELEASE_PROFILE_BOUNDARIES_PASS", proc.stdout)
+                self.assertNotIn("child-out-marker", proc.stdout + proc.stderr)
+                self.assertNotIn("child-err-marker", proc.stdout + proc.stderr)
 
     def test_reference_script_imports_remain_stdlib_or_local(self):
         tools = list((ROOT / "tools").glob("*.py"))
@@ -269,16 +343,83 @@ exit 0
                         self.assertIn(name, sys.stdlib_module_names | local)
 
     def test_ignore_policy_covers_private_outputs_without_blanket_source_ignores(self):
-        rules = [line.strip() for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-                 if line.strip() and not line.startswith("#")]
+        text = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        # Compare canonical spellings here. The Git test checks actual case handling.
+        rules = [re.sub(r"\[([a-z])[A-Z]\]", r"\1", line) for line in text.splitlines()
+                 if line and not line.startswith("#")]
+        self.assertEqual(len(rules), len(set(rules)))
         expected = {".env", ".env.*", "!.env.example", ".pypirc", ".netrc", "_netrc", ".ssh/",
                     ".secrets/", ".soulrun_cache/", ".execution_cache/", ".evolution_snapshot/",
                     ".version_history/", "*.log", "*.bak", ".coverage.*"}
-        self.assertTrue(expected.issubset(rules))
+        expected.update({".credentials.json", "credentials.yaml", "credentials.yml", "secrets.toml",
+                         "*.jks", "*.keystore", "*.har", "*.kdbx", "**/.codex/auth.json",
+                         "**/.codex/sessions/", "**/.codex/archived_sessions/",
+                         "**/.claude/history.jsonl", "**/.claude/projects/", ".npmrc", ".git-credentials",
+                         ".envrc", "credentials.json", "secrets.json", "*.key", "*.ppk", "aisp-demo-run/"})
+        self.assertFalse(expected - set(rules))
         self.assertLess(rules.index(".env.*"), rules.index("!.env.example"))
         self.assertFalse({"*.json", "*.md", "examples/", "schemas/", "aisp_reports/"} & set(rules))
         release = (ROOT / "scripts/release_check.ps1").read_text(encoding="utf-8")
         self.assertIn('".soulrun_cache"', release.split("function Assert-NoForbiddenResidue", 1)[1].split("function Assert-NoPrivatePathLeak", 1)[0])
+
+    def test_site_filters_private_history_and_generated_assets(self):
+        config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        block = config.split("exclude_docs: |", 1)[1].split("\n\n", 1)[0]
+        self.assertTrue({".*", "site/", "htmlcov/", "coverage.xml", "Thumbs.db",
+                         "desktop.ini", "*.py[cod]", "*.egg-info/"} <= set(block.split()))
+
+    def test_creator_keeps_the_same_private_patterns_when_copied_alone(self):
+        creator = ROOT / "examples/aisp/aisp_creator_evolution_aisp/.gitignore"
+        self.assertEqual(creator.read_bytes(), (ROOT / ".gitignore").read_bytes())
+        rules = creator.read_text(encoding="utf-8").splitlines()
+        self.assertLess(rules.index("!.env.example"), rules.index(".env.example/"))
+        self.assertFalse({"*.json", "*.pem", "*.md", "*.jsonl", "*.tmp", "message.txt",
+                          "evals/", "aisp_reports/", ".claude/", ".codex/"} & set(rules))
+
+    @unittest.skipUnless(shutil.which("git"), "Git unavailable for isolated ignore checks")
+    def test_git_ignore_protects_private_paths_and_preserves_public_inputs(self):
+        # The two rule files are byte-identical. Run Git only in an empty disposable
+        # repository, independent of the caller's index, global excludes and templates.
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="")
+        private = {
+            ".env", ".Env.Local", "service.ENV", ".env.example/secret.txt", ".envrc.local",
+            ".credentials.json", "credentials.YaML", "credentials.yml", "secrets.toml",
+            ".npmrc", ".git-credentials", ".envrc", "credentials.json", "secrets.json",
+            "test.JKS", "client.keystore", "trace.HAR", "vault.kdbx", "private.KEY",
+            ".codex/auth.json", ".codex/sessions/x.jsonl", ".CoDeX/Archived_Sessions/.env.example",
+            ".codex/history.jsonl", ".CLAUDE/HISTORY.JSONL", ".claude/projects/run.jsonl",
+            ".codex/state_5.sqlite-wal", ".claude/file-history/run.txt", "debug.LOG.1",
+            ".Execution_Cache/input", ".SOULRUN_CACHE/session", ".version_history/old",
+            ".evolution_snapshot/state", "aisp-demo-run/message.txt", ".replay-case/draft.txt",
+            ".README.md.123.tmp", ".SKILL.md.123.tmp", ".demo.manifest.json.123.tmp",
+            ".idea/workspace.xml", "build/lib/tools/a.py", "dist/pkg.whl", "htmlcov/index.html",
+        }
+        public = {
+            ".env.example", ".envrc.example", "setup.py", "README.md", "SKILL.md",
+            "aisp.aisop.json", "evals/runtime-traces/hard-pass.json", "message.txt",
+            "aisp_reports/review.json", "history.jsonl", ".codex/skills/helper/SKILL.md",
+            ".claude/settings.json", ".codex/archived_sessions_notes/keep.jsonl",
+            ".claude/history.jsonl.example", "id_ed25519.pub", "public.pem",
+            "credentials.example.json", "notes.tmp", ".soulrun_cache_notes/keep.md",
+        }
+        with tempfile.TemporaryDirectory(prefix="aisp-ignore-") as tmp:
+            shutil.copyfile(ROOT / ".gitignore", Path(tmp) / ".gitignore")
+            subprocess.run(["git", "init", "--quiet", "--template="], cwd=tmp, env=env,
+                           check=True, capture_output=True, timeout=15)
+            prefixes = ("", "a/b/")
+            paths = {p + n for p in prefixes for n in private | public | {".ENV.EXAMPLE"}}
+            for fold in ("false", "true"):
+                with self.subTest(core_ignorecase=fold):
+                    # core.ignoreCase also folds the template exception.
+                    # Exact template spelling is enforced by the release preflight.
+                    hidden = private | ({".ENV.EXAMPLE"} if fold == "false" else set())
+                    args = ["git", "-c", "core.excludesFile=" + os.devnull, "-c", "core.ignoreCase=" + fold,
+                            "check-ignore", "--no-index", "-z", "--stdin"]
+                    proc = subprocess.run(args, cwd=tmp, env=env, capture_output=True, check=True,
+                                          input=("\0".join(sorted(paths)) + "\0").encode(), timeout=15)
+                    self.assertEqual(set(proc.stdout.decode().rstrip("\0").split("\0")),
+                                     {p + n for p in prefixes for n in hidden})
 
     def test_ci_uses_readonly_permissions_and_immutable_action_references(self):
         text = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")

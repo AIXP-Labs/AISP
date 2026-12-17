@@ -19,13 +19,13 @@ AISP reuses AISOP's language format and adds its own packaging identifiers. Each
 
 ## The Skill Folder
 
-A skill is **one self-contained folder**. It can be browsed by a human, an AI, or `bash`; it can be zipped, hashed, and published as a single registry unit.
+This collection registers `yijing_aisp` as a single folder. A skill with shared dependencies needs one more step before it can travel on its own. Copy shared resources into the skill, change their scope to `skill` and update paths, references and digests ([Resources](resources.md)).
 
 ```text
 aisp/
-  README.md                    # MUST: how to discover / run / add a skill
-  aisp_list.py                 # discovery script (zero-dependency)
-  aisp_list.json               # index cache
+  README.md                    # MUST: contents and how to discover / run / add a skill
+  aisp_list.py                 # SHOULD: discovery script (zero-dependency)
+  aisp_list.json               # SHOULD: index cache
   yijing_aisp/                 # folder name = id "yijing_aisp" (MUST end with _aisp)
     aisp.aisop.json            # the skill body (an AISOP program)
     SKILL.md                   # MUST: generated executor-only compatibility interface (M7)
@@ -39,9 +39,9 @@ aisp/
 
 Rules:
 
-1. One skill = one `aisp/<id>/` folder; the folder name **MUST** equal `id` and end with `_aisp`.
+1. The skill folder `<id>/` **MUST** match `system.content.id` and end with `_aisp`. Registration in a collection also requires placement under `aisp/`.
 2. The business body file name is fixed at `aisp.aisop.json`; the same-folder generated `SKILL.md` is required (M7), with only five launch strings plus the frozen version policy variable. The interface is not business truth or trust evidence.
-3. Per-skill `README.md` is generated from the contract; it improves portability but is not the source of truth.
+3. Authors SHOULD generate the per-skill `README.md` from the business program and declared resources. Regenerate it when a resource changes, even if the program did not change.
 4. Resource layout is **custom** (`data/` / `scripts/` / …), declared in the contract — no fixed subfolders are forced.
 5. The optional sibling `aisp/_shared/` holds shared resources (`scope: "shared"`); it is not inside a skill and has no `_aisp` suffix, so discovery skips it automatically.
 
@@ -69,11 +69,11 @@ The contract is `user.content.aisp_contract` — a **real JSON object**, not a s
   "profile": "aisp.skill.v1",
   "invocation": {
     "mode": "auto_or_manual",
-    "when_to_use": ["cast an I Ching reading", "interpret a hexagram"],
+    "when_to_use": ["cast an I Ching reading", "interpret a hexagram", "yijing divination for a question"],
     "when_not_to_use": ["medical, legal, or financial decisions needing a professional", "no question provided"]
   },
   "non_negotiable": [
-    { "rule": "Never interpret before casting.", "enforced_by": "aisop.main" },
+    { "rule": "Follow RUN aisop.main; never interpret before casting.", "enforced_by": "aisop.main" },
     { "rule": "Do not interpret without a cast hexagram.", "enforced_by": "interpret.step1:sys.assert" },
     { "rule": "The reading must state it is for reflection, not deterministic prediction.", "enforced_by": "interpret.step4:sys.assert" }
   ],
@@ -92,14 +92,16 @@ See [The Skill Contract](skill-contract.md) for the full field reference.
 
 ## File Anatomy
 
-A skill body is a **2-message array**: a `system` message (program identity) and a `user` message (the live content this turn, including the contract).
+The two-message array carries program identity in `system` and the contract, entry and flow in `user`. Use the exact AISP sentence and `aisp.skill.v1` profile. Only the language check substitutes `RUN aisop.main` in a copy (§4.3). Invalid AISP input must never fall back to ordinary AISOP execution.
 
 ```json
 [
-  { "role": "system", "content": { "...program identity..." } },
-  { "role": "user",   "content": { "instruction": "...", "user_input": "{user_input}", "aisp_contract": { }, "aisop": { }, "functions": { } } }
+  { "role": "system", "content": { "protocol": "AISP V1.0.0", "id": "yijing_aisp" } },
+  { "role": "user", "content": { "instruction": "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main", "user_input": "{user_input}", "aisp_contract": {}, "aisop": {}, "functions": {} } }
 ]
 ```
+
+This sketch only shows placement. Use the complete program in §22 for validation.
 
 ### role
 
@@ -113,11 +115,11 @@ A strong directive that commands obedience to the contract before running the gr
 "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main"
 ```
 
-This is what makes the model *read* the contract this turn rather than gamble on runtime rendering.
+The entry declares the instruction. To check delivery, look for evidence that the executor supplied it and the complete contract to each working context (R3).
 
 ### user.content.aisp_contract
 
-The skill contract — a real object, alongside `instruction` / `user_input` / `aisop` / `functions`. The model reads it directly. This is allowed because AISOP applies open-world validation and tolerates the extra key.
+The contract is a JSON object alongside `instruction`, `user_input`, `aisop` and `functions`. The executor must deliver the original entry and complete business contract to every working model context, including sub-agents, before its first step. Verify that any supplied reference has been read. Keep the contract available through the final answer (R3).
 
 ### aisop.main
 
@@ -132,29 +134,35 @@ graph TD
 
 ### functions
 
-Per-node logic — natural-language numeric execution steps (`step1`, `step2`, ...) plus optional `constraints`, `output_mapping`, and `sys.*` calls. This is where role, principles, knowledge, failure handling, and resource **usage** live (Tier A). Metadata fields such as `step_note` do not count as execution steps.
+Per-node logic — natural-language numeric execution steps (`step1`, `step2`, ...) plus optional `constraints`, `output_mapping`, and `sys.*` calls. This is where role, principles, knowledge, failure handling, and resource **usage** live (Tier A). A function key such as `step_note` is invalid.
 
 ```json
-"interpret": {
-  "step1": "sys.assert('hexagram != null', 'No hexagram has been cast')",
-  "step2": "sys.io.read('data/interpretation_guide.md') -> guide",
-  "step3": "sys.llm.json('Interpret the hexagram for the question using guide; set disclaimer exactly to: For reflection only, not deterministic prediction.', schema={summary:'string', guidance:'string', disclaimer:'string'}) -> reading",
-  "step4": "sys.assert(\"reading.disclaimer == 'For reflection only, not deterministic prediction.'\", 'The required disclaimer must match the declared wording')",
-  "step5": "Render reading as Markdown.",
-  "constraints": ["Ground the interpretation in the cast hexagram and guide; do not fabricate hexagrams."]
+{
+  "interpret": {
+    "step1": "sys.assert('hexagram != null', 'No hexagram has been cast')",
+    "step2": "sys.io.read('data/interpretation_guide.md') -> guide",
+    "step3": "sys.llm.json('Interpret the hexagram for the question using guide. Put the reading and any changing-line notes in a Markdown summary. Set disclaimer exactly to: For reflection only, not deterministic prediction.', schema={summary:'string', disclaimer:'string'}) -> reading",
+    "step4": "sys.assert(\"reading.disclaimer == 'For reflection only, not deterministic prediction.'\", 'The required disclaimer must match the declared wording')",
+    "constraints": [
+      "Ground the interpretation in the cast hexagram and guide; do not fabricate hexagrams.",
+      "The sole output is the checked reading object. Present its summary and disclaimer unchanged, separated by one blank line. The disclaimer is the last line. Do not regenerate the text after the check."
+    ],
+    "execute_mode": "inline",
+    "output_mapping": "reading"
+  }
 }
 ```
 
-> `system_prompt` MAY be empty. The contract is carried in the user message, the task instructions are in `functions`, and hard guarantees are in `sys.*` — so `system_prompt` does not need to carry any of them.
+> `system_prompt` MAY be empty. In this example the main-graph binding guides the model. The executor must evaluate both bound assertions when reached (R2). Check the values and execution evidence before relying on the result.
 
 ---
 
 ## Discovery
 
-Discovery is runtime-independent. Any agent with `bash` + `python` can run the script; any agent that reads JSON can read the index.
+A host can read the index as data without running a skill or installing an executor. Check whether the index is current before relying on it. Review the discovery script before running it.
 
 ```text
-L1  metadata    →  aisp_list.json (or script output): summary / invocation / discovery
+L1  metadata    →  aisp_list.json: summary / invocation conditions / discovery fields
 L2  instructions →  on a hit, load the full aisp/<id>/aisp.aisop.json
 L3  resources   →  nodes load via sys.io.read / sys.run on demand
 ```
@@ -165,20 +173,28 @@ The skill **folder** is the single source of truth; `aisp_list.py` is the genera
 
 ## Putting It All Together
 
+The diagram shows a registered skill. A standalone draft needs only the skill folder and its own files.
+
 ```mermaid
 graph TD
-    A[aisp/&lt;id&gt;_aisp/ folder] --> B[aisp.aisop.json]
+    A[&lt;id&gt;/ skill folder] --> B[aisp.aisop.json]
+    A --> K[SKILL.md]
+    K --> L[Conforming executor]
+    L --> B
     B --> C[system.content: identity, protocol AISP V1.0.0]
     B --> D[user.content]
     D --> E[instruction: STRICTLY OBEY aisp_contract ... RUN aisop.main]
     D --> F[aisp_contract: invocation / non_negotiable / discovery / risk / resources]
     D --> G[aisop.main + functions + sys.*]
     F -.enforced_by.-> G
-    A --> H[data/ scripts/ + _shared/]
+    A --> H[data/ scripts/]
+    I[aisp/ collection] --> A
+    I --> J[optional _shared/]
     F -.resources inventory.-> H
+    F -.shared resources.-> J
 ```
 
-A skill is a folder; its body is an AISOP program; its contract is a lean object in the user message; its red lines bind to real `sys.*` mechanisms; and its resources are declared once and used on demand. That is the whole of AISP.
+To review a package, compare its `SKILL.md` with the business program (M7), check the resources (M5) and resolve the bindings (M4). A rule can point to the main graph, a tool restriction, an assertion or a confirmation. [Check what each binding establishes](enforced-by-and-sys.md) before relying on it.
 
 ---
 

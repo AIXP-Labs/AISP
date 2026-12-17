@@ -11,10 +11,10 @@ This README is a deterministic projection of `aisp.aisop.json`. The contract rem
 | Field | Value |
 | --- | --- |
 | Skill ID | `aisp_creator_evolution_aisp` |
-| Version | `1.0.1` |
+| Version | `1.1.0` |
 | Protocol | `AISP V1.0.0` |
 | License | `Apache-2.0` |
-| Risk Level | `medium` |
+| Risk Level | `high` |
 | Category | meta-tooling |
 | Tags | skill-creation, skill-evolution, aisp-generator, meta-skill |
 
@@ -63,9 +63,10 @@ With an Agent Skills host:
 | Follow RUN aisop.main; route by intent and never skip research, validation, or human review. | `aisop.main` |
 | Required research MUST run via the research sub-graph, not ad-hoc browsing. | `run_research.step2:sys.assert` |
 | Design MUST NOT start until mandatory research has completed. | `assert_research_complete.step1:sys.assert` |
-| A delivered skill MUST be a conformant AISP skill (passes M1-M7 and safety checks); reject otherwise. | `validate_candidate.step5:sys.assert` |
+| A delivered skill MUST be a conformant AISP skill (passes M1-M7 and safety checks); reject otherwise. | `validate_candidate.step11:sys.assert` |
 | MUST obtain explicit human approval before delivering a candidate. | `review_candidate.step2:sys.io.confirm` |
-| Never write outside the resolved candidate root; never publish or perform destructive actions without confirmation. | `tools` |
+| Replacing an existing skill requires a separate, explicit approval of the displayed old version, proposed version and target. | `approve_replacement.step2:sys.io.confirm` |
+| Confine draft writes to this run’s candidate root. For script tests only, the gate may create and clean up its temporary copy in a separate private replay directory authorized by the host. Allow delivery only to the approved new folder or, under a separate replacement approval, to the designated existing skill and its own history. Never modify other files or publish. | `tools` |
 
 ## Resources
 
@@ -99,6 +100,7 @@ With an Agent Skills host:
 | aisp_reference_tools_index | aisp_reference_tools/README.md | tool_index | read_only | skill |  |
 | aisp_reference_tools_manifest | aisp_reference_tools/MANIFEST.sha256.json | manifest | read_only | skill |  |
 | aisp_reference_validator | aisp_reference_tools/aisp_validate.py | script | execute_only | skill |  |
+| aisop_language_reference | aisp_reference_tools/_aisop_reference.py | script | read_and_execute | skill |  |
 | aisp_reference_hash | aisp_reference_tools/aisp_hash.py | script | execute_only | skill |  |
 | aisp_reference_readme | aisp_reference_tools/aisp_readme.py | script | execute_only | skill |  |
 | aisp_reference_skill_md | aisp_reference_tools/aisp_skill_md.py | script | execute_only | skill |  |
@@ -107,6 +109,7 @@ With an Agent Skills host:
 | aisp_reference_doc_sync | aisp_reference_tools/check_doc_sync.py | reference | read_only | skill |  |
 | aisp_reference_markdown_links | aisp_reference_tools/check_markdown_links.py | reference | read_only | skill |  |
 | aisp_reference_tools_package | aisp_reference_tools/__init__.py | reference | read_only | skill |  |
+| aisop_language_seed | evals/aisop-language-seed.json | data | read_only | skill |  |
 | missing_interface_seed | evals/candidate-seed.json | data | read_only | skill |  |
 | skill_template | templates/skill-template.md | template | read_only | skill |  |
 | validator | scripts/validate_aisp_skill.py | script | execute_only | skill |  |
@@ -123,9 +126,9 @@ With an Agent Skills host:
 
 | Hash | Value | Meaning |
 | --- | --- | --- |
-| `program_sha256` | `fe723e3b245f6e4f4b636f79f99e89287b4c704f91cd622c8d4ca458095ad627` | Canonical JSON hash of the complete two-message business program |
-| `contract_sha256` | `1eeca125f7613a84e9d40ec345452508a265622ee222862b0b38632a9ad7860c` | Recomputable hash of `user.content.aisp_contract` |
-| `resources_sha256` | `f69cb7d7500a3ebaf8e404576e17a9fd2faaeda051a2825f263457cf5400b99a` | Recomputable hash of declared resource records |
+| `program_sha256` | `5eab7c5f422cf3341d9374ccf7bd928f92b344ed2ee17a0492f61efc782da26c` | Canonical JSON hash of the complete two-message business program |
+| `contract_sha256` | `549d1cee57414d58c8d1986dc8073327b88c406f0f35bab45901acc9f87bfe32` | Recomputable hash of `user.content.aisp_contract` |
+| `resources_sha256` | `e976111b726ec57b15d1d3f98404bd41a836c62327418da3522912c34e5686a0` | Recomputable hash of declared resource records |
 
 `package_sha256` belongs in an external registry/provenance artifact. Manifest 1.1 binds the complete program plus contract and declared-resource evidence, not every archive file or the SKILL.md executor configuration. Legacy 1.0 hashes did not bind the program body. Recompute with `tools/aisp_hash.py` at publication time.
 

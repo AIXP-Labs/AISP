@@ -1,0 +1,26 @@
+[
+  {
+    "role": "system",
+    "content": {
+      "protocol": "AISOP V1.0.0",
+      "axiom_0": "Human_Sovereignty_and_Wellbeing",
+      "id": "example_language_check",
+      "name": "Language check",
+      "version": "1.0.0",
+      "flow_format": "jsonflow",
+      "params": {}
+    }
+  },
+  {
+    "role": "user",
+    "content": {
+      "instruction": "RUN aisop.main",
+      "aisop": {
+        "main": {
+          "done": {}
+        }
+      },
+      "functions": {}
+    }
+  }
+]

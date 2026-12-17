@@ -8,9 +8,13 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .aisp_hash import check_generated_target, compute_manifest, load_skill, write_generated_text
+    from .aisp_hash import (
+        check_generated_target, compute_manifest, iter_skill_dirs, load_skill, prepare_output, write_generated_text,
+    )
 except ImportError:  # pragma: no cover - script execution path
-    from aisp_hash import check_generated_target, compute_manifest, load_skill, write_generated_text
+    from aisp_hash import (
+        check_generated_target, compute_manifest, iter_skill_dirs, load_skill, prepare_output, write_generated_text,
+    )
 
 
 GENERATED_MARKER = "<!-- generated_from_aisp: true -->"
@@ -210,25 +214,8 @@ def check_readme(skill_path: Path) -> tuple[bool, str]:
     return True, f"ok {readme}"
 
 
-def iter_skill_dirs(target: Path) -> list[Path]:
-    if target.is_file() and target.name == "aisp.aisop.json":
-        return [target.parent.resolve()]
-    if target.is_dir() and (target / "aisp.aisop.json").is_file():
-        return [target.resolve()]
-    if target.is_dir():
-        folders = set()
-        for path in target.rglob("aisp.aisop.json"):
-            if not path.parent.name.endswith("_aisp"):
-                continue
-            folder = path.parent.resolve()
-            if not folder.is_relative_to(target.resolve()):
-                raise ValueError("Discovered skill folder resolves outside the selected directory")
-            folders.add(folder)
-        return sorted(folders)
-    return []
-
-
 def main(argv: list[str] | None = None) -> int:
+    prepare_output()
     parser = argparse.ArgumentParser(description="Generate deterministic per-skill README.md files from AISP contracts.")
     parser.add_argument("target", help="Skill folder, aisp.aisop.json, or directory containing *_aisp skills.")
     action = parser.add_mutually_exclusive_group()
@@ -240,15 +227,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     target = Path(args.target)
+    wants_all = args.write_all or args.check_all
     try:
-        skill_dirs = iter_skill_dirs(target)
+        skill_dirs = iter_skill_dirs(target, batch=wants_all)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"ERROR: cannot discover skills: {exc}", file=sys.stderr)
         return 1
     if not skill_dirs:
         print(f"ERROR: no AISP skill found under {target}", file=sys.stderr)
         return 1
-    wants_all = args.write_all or args.check_all
     if len(skill_dirs) != 1 and not wants_all:
         print("ERROR: target contains multiple skills; use --write-all or --check-all", file=sys.stderr)
         return 1

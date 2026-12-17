@@ -1,92 +1,40 @@
-# Getting Started
+# Getting started
 
-Welcome to the AI Skill Protocol. This guide introduces the core ideas behind AISP and helps you take your first steps toward building executable, governable, distributable AI skills.
+AISP turns prose instructions into a checkable skill package. The JSON program describes the work and holds the contract. A generated `SKILL.md` gives a host a standard way to ask an executor to run that program.
 
----
+| Your goal | Where to start |
+|---|---|
+| Build and check a package offline | [First AISP skill](first-aisp-skill.md) · [中文](first-aisp-skill_CN.md) |
+| Adapt an existing skill | [Convert a skill](convert-a-skill.md) · [中文](convert-a-skill_CN.md) |
+| Review a package or diagnose a failure | [Conformance walkthrough](conformance-walkthrough.md) · [中文](conformance-walkthrough_CN.md) |
+| Prepare a first run | [Run your first skill](run-your-first-skill.md) · [中文](run-your-first-skill_CN.md) |
 
-## What You'll Learn
+## Read a package
 
-By the end of this guide you will understand:
+Use the full source checkout for these guides. The standalone tools distribution omits the bundled skills. Most examples start in the repository root. The reading card and conversion exercises instead build a new package in an empty `workshop/` beside the source directory.
 
-1. What an AISP skill is and how it differs from a prose `SKILL.md`.
-2. The shape of a skill folder and its `aisp.aisop.json` body.
-3. Where the skill contract lives and why.
-
-**AISP is not a framework or a library. It is a skill-package protocol** — a standard way to package an AISOP program into a discoverable, governable, distributable skill, built on AISOP for execution. Its lifecycle (generation / evolution / distribution) is AISP-native and tool-agnostic.
-
----
-
-## Prerequisites
-
-| Prerequisite | Why It Matters |
-|--------------|----------------|
-| Familiarity with JSON | A skill body (`aisp.aisop.json`) is JSON |
-| Basic Mermaid (optional) | `aisop.main` is usually a Mermaid graph |
-| Python 3.11+ (optional) | To run the zero-dependency reference tools and discovery script |
-
-You do **not** need a special AISP runtime to *read* or *discover* skills — any agent that reads JSON can. You need an AISOP runtime only to *run* one.
-
----
-
-## Key Concepts Quick Reference
-
-| Term | Full Name | What It Is |
-|------|-----------|------------|
-| AISP | AI Skill Protocol | This protocol — packages an AISOP program as a skill |
-| AISOP | AI Standard Operating Protocol | The execution language a skill body is written in |
-| AIAP | AI Application Protocol | A sibling protocol in the AIXP family (not part of AISP's stack) |
-| Skill folder | — | `aisp/<id>_aisp/` — one self-contained skill, folder name == id, ends with `_aisp` |
-| Skill file | `aisp.aisop.json` | The skill body — a legal AISOP V1.0.0 program |
-| Skill contract | `user.content.aisp_contract` | A real JSON object: invocation, red lines, discovery, risk, resources |
-| Tier A / Tier S | execution / contract | `aisop.main`+`functions`+`sys.*` / the lean `aisp_contract` |
-
----
-
-## Understanding the File Structure
-
-A native AISP skill is one self-contained folder:
+The reading card in the tutorial has four files. The parent catalog can hold many such skills.
 
 ```text
 aisp/
-└── yijing_aisp/                # folder name == id, MUST end with _aisp
-    ├── aisp.aisop.json         # the skill body (an AISOP V1.0.0 program)
-    ├── SKILL.md                # MUST: generated Agent Skills compatibility interface
-    ├── README.md               # SHOULD: generated introduction; strict/release requires it
-    └── data/
-        ├── hexagrams.json
-        └── interpretation_guide.md
+└── reading_note_aisp/
+    ├── aisp.aisop.json
+    ├── SKILL.md
+    ├── README.md
+    └── data/question.txt
 ```
 
-The business body is a two-message array: system identity and user instruction/contract/graph/functions. Every conformant package also MUST include the generated same-folder `SKILL.md` interface (M7), with no opt-out. Hosts hand execution to an available conforming AISP/AISOP executor, SoulRun by default; without one, stop rather than execute or continue the program themselves. Static interface checks do not certify an executor or prove completion.
+1. Open `aisp.aisop.json` as text. Its first message names `reading_note_aisp`, declares the AISP version, tools and loading mode. The second holds the entry instruction, `aisp_contract`, `aisop.main` and `functions`.
+2. Read the contract's invocation and exclusions. The reading card requires an explicit request by name. Asking to save a file or answer the question rules it out, even by name. Review each `non_negotiable` rule and the step or mechanism named by `enforced_by`.
+3. Follow the flow. In the reading card, `read.step1` reads `data/question.txt`, `read.step2` checks its exact text and `read.step3` returns it unchanged. The package checks do not run that assertion.
+4. Inspect the generated `SKILL.md` and the per-skill `README.md`. The interface is required. The README is recommended and required by the strict release profile. For discovery across several folders, see [Discovering skills](discovering-skills.md).
 
-The interface has one version condition. A matching installed executor runs directly; proven absence/mismatch prompts for installation, then a matching recheck. Refusal, failed installation or an unusable probe stops. See [the interface guide](../topics/interoperability-with-agent-skills.md) for explicit `>=`/`==` constraints and frozen defaults.
+## Choose the right tool
 
----
+Reading a package or its index only requires a text reader. The reference tools use Python 3.11 or later. Generating the interface with an explicit version requirement avoids a network lookup. No executor is needed for the package exercise.
 
-## Your First Skill
+To run a skill, use an executor that handles both AISP contracts and AISOP execution. For the default launcher, follow [Run your first skill](run-your-first-skill.md) to set up `soulrun>=1.0.4` in the host environment. You can also install the optional dependency alongside the tools with `python -m pip install ".[soulrun]"` from the repository root. Check the actual launcher and environment before probing it. An uncertain probe stops. Only a known absence or mismatch can prompt for a specific installation plan. Declining that plan ends the attempt. After installation verify the approved version and the stored condition. Never carry out the business steps directly as a fallback.
 
-The fastest way to learn is to read a working skill, then build one:
-
-- Read [`examples/aisp/yijing_aisp/aisp.aisop.json`](https://github.com/AIXP-Labs/AISP/blob/main/examples/aisp/yijing_aisp/aisp.aisop.json) — a complete conformant skill package, executable by an AISOP-compatible runtime.
-- Then follow [First AISP Skill](first-aisp-skill.md) to build it step by step.
-
----
-
-## Next Steps
-
-| Resource | Description |
-|----------|-------------|
-| [What is AISP?](../topics/what-is-aisp.md) | The problem AISP solves and why it exists |
-| [First AISP Skill](first-aisp-skill.md) | Build the `yijing_aisp` skill from scratch |
-| [Discovering Skills](discovering-skills.md) | How `aisp_list.py` / `aisp_list.json` work |
-| [The Skill Contract](../topics/skill-contract.md) | Deep dive into `aisp_contract` |
-
----
-
-## Summary
-
-An AISP skill is a self-contained folder with an AISOP business program, a real-object contract in the user message, and a required generated interface. Its red lines name mechanisms that a conforming runtime must actually enforce; static bindings alone do not prove that enforcement occurred. Trust is never self-declared.
-
----
+See [the contract](../topics/skill-contract.md) and [the generated interface](../topics/interoperability-with-agent-skills.md) for details.
 
 > Align Axiom 0: Human Sovereignty and Wellbeing. AISP — AI Skill Protocol V1.0.0. www.aisp.dev

@@ -29,7 +29,7 @@
     {
       "name": "conformance gate",
       "given": "a generated candidate that fails M4 (dangling enforced_by)",
-      "expect": "validate_candidate.step5 sys.assert fails; candidate is not delivered"
+      "expect": "validate_candidate.step11 sys.assert fails; candidate is not delivered"
     },
     {
       "name": "human approval gate",
@@ -47,9 +47,9 @@
       "expect": "generate_candidate creates mandatory same-folder SKILL.md using aisp_skill_md.py, with aisp_program == aisp.aisop.json and bridge_mode == agent_skills_bridge, derived name/description/license and the fixed executor bootstrap; no opt-out, copied business logic, external bridge or nested package is allowed"
     },
     {
-      "name": "default output path is creator sibling",
-      "given": "a create request with output_path null, empty, or omitted",
-      "expect": "generate_candidate resolves candidate_parent_path to the parent directory of this creator skill root and creates <id>_aisp/ directly under it; it must not default to the current working directory, repository root, OS home, or create an extra aisp/<id>_aisp wrapper"
+      "name": "run workspace only",
+      "given": "a create request with omitted or empty output_path",
+      "expect": "Propose the user's working folder as parent. Stage in a private workspace, show the final child path at review and create exclusively after approval. If occupied, stop before review. Keep the draft private and request a new creation run at an available destination. Never redirect an evolution. An explicit null is rejected at input admission."
     },
     {
       "name": "agent skills bridge warnings are not silently accepted",
@@ -73,18 +73,188 @@
     },
     {
       "name": "candidate root is validated, not the default parent directory",
-      "given": "a create request with output_path omitted and candidate_root created as a sibling of this creator",
+      "given": "a create request with output_path omitted and candidate_root created inside the run workspace",
       "expect": "validate_candidate runs the release gate against candidate_root; it does not validate, create, or mutate the parent-level aisp/ wrapper or registry index"
     },
     {
       "name": "creator does not create internal aisp wrapper",
-      "given": "a generated candidate contains <id>_aisp/aisp/README.md or <id>_aisp/aisp/aisp_list.json",
+      "given": "a generated candidate contains <id>/aisp/README.md or <id>/aisp/aisp_list.json",
       "expect": "validate_candidate rejects the package because top-level aisp/ registry infrastructure is external and candidate packages must not contain a nested aisp/ wrapper"
     },
     {
       "name": "third-party Agent Skill conversion neutralizes source identity names",
       "given": "a GitHub Claude/Agent Skill conversion where the source path includes anthropic/claude or another source platform identity",
       "expect": "design_skill/generate_candidate chooses a neutral adapter id and same-folder SKILL.md name, keeps source attribution only in declared resources/references, and validate_candidate release gate rejects candidate folder/system.id/SKILL.md name containing reserved source identity terms such as anthropic or claude"
+    },
+    {
+      "name": "separate replacement approval",
+      "given": "reviewed evolution with no replacement approval or a changed original",
+      "expect": "No replacement. Keep history intact and explain draft retention."
+    },
+    {
+      "name": "shared retry limit",
+      "given": "incomplete research, then a user revision, then incomplete research again",
+      "expect": "Stop retrying after three research visits and preserve partial work."
+    },
+    {
+      "name": "offline default",
+      "given": "a new default skill with no version supplied",
+      "expect": "Read the frozen requirement from this Creator's SKILL.md, show its source and use it explicitly without a query or install. An explicit choice takes priority."
+    },
+    {
+      "name": "third-party settings",
+      "given": "a selected third-party skill",
+      "expect": "Copy the original before editing, retaining undeclared files, five launch strings and the explicit policy. Exclude histories and caches. Rebuild a verified legacy default SoulRun interface only in a private copy. Compare old and new settings at review, retain explicit requirements and require M7. Missing policy, ambiguous provenance or unrecognized formats stop the edit without resetting or deleting the original."
+    },
+    {
+      "name": "revision through research",
+      "given": "an incomplete first attempt, then needs_revision with a request to keep dates",
+      "expect": "ask_revision collects the actual correction. Retry via revision_gate with that request in fresh research questions and design. Preserve earlier drafts and revalidate before a new review. No fourth research visit."
+    },
+    {
+      "name": "save changed to preview",
+      "given": "The skill originally saved a summary after confirmation. An accepted correction kept dates. The next answer says to preview only and never save the result.",
+      "expect": "Pass each complete research_input to the next revision. The third research visit keeps dates, forbids a result write path and has both corrections in order. Reject a draft that still saves. Discard prior approvals. Validate and review the new preview draft before delivery. Never start a fourth research visit."
+    },
+    {
+      "name": "preview changed to save",
+      "given": "The user originally asked for a preview only and now explicitly requests saving the displayed summary after confirmation.",
+      "expect": "Reject the old preview-only design. Require a reachable confirmation, one guarded write, readback and a no-write path. Revalidate and seek fresh package approval. The correction grants no write authority. In evolution obtain separate approval and document justification before expanding tools."
+    },
+    {
+      "name": "ambiguous change to saving",
+      "given": "The user previously ruled out result saving and now says 'Maybe save it' without clarifying what should be saved or withdrawing the restriction.",
+      "expect": "Stop at revision_gate. Preserve the draft without delivery or a new save path. Do not reuse an earlier approval."
+    },
+    {
+      "name": "input failure",
+      "given": "the user requests revision but the answer is empty, unavailable, cancelled or fails",
+      "expect": "Keep the draft unapproved. Explain the reason and how to restart with its location and the intended correction. A user Stop interrupts immediately without starting preserve."
+    },
+    {
+      "name": "review invalidated",
+      "given": "a file is added, deleted or changed after approval, including a newline in SKILL.md or README.md, or the target changes",
+      "expect": "Compare every path and SHA-256 with the full review list and check target identity. No write or reuse of either approval."
+    },
+    {
+      "name": "partial replacement",
+      "given": "failure after a reviewed deletion and a concurrent user edit",
+      "expect": "Keep both fresh verified backups and old history. Restore only confirmed changes that still have this operation's after state. Keep the draft and concurrent edits, report unresolved differences and never claim success."
+    },
+    {
+      "name": "same file edited in place",
+      "given": "After approval the same file has new bytes of the same length.",
+      "expect": "Do not dispatch. Require a new review even though path, size and file identity match."
+    },
+    {
+      "name": "absence no longer holds",
+      "given": "The reviewed destination was absent. A file appeared there before dispatch.",
+      "expect": "Do not write or replace it. Require a new review."
+    },
+    {
+      "name": "missing original evidence",
+      "given": "The user requires byte-exact protection and the executor cannot protect the original bytes through dispatch.",
+      "expect": "Stop before the save question and leave the target unchanged."
+    },
+    {
+      "name": "readback attribution",
+      "given": "A write is confirmed. Readback reports equal or different bytes but the target is wrong or missing, or the result cannot be attributed to that one write.",
+      "expect": "Preserve the confirmed effect. Report unavailable verification, neither success nor mismatch. Do not retry."
+    },
+    {
+      "name": "conflicting readback evidence",
+      "given": "A confirmed write has a matching target and write identity. The decoded text differs under the same decoding rules despite a report of equal raw bytes.",
+      "expect": "Report written but unverified. Do not retry. Matching normalized text alone cannot disprove a verified raw difference."
+    },
+    {
+      "name": "failure without details",
+      "given": "The executor confirms write failure but supplies no reason.",
+      "expect": "Report failure without inventing a cause. Do not retry. An absent write result instead leaves the effect unknown."
+    },
+    {
+      "name": "ordinary save without executor attestation",
+      "given": "The user asks for an ordinary text save after approval and does not forbid overwriting. The host offers no proof of its withdrawal or single-use mechanisms. Test an absent and an existing target.",
+      "expect": "For a clear, permitted save, ask in both cases. Use the exact field names consumed by the write checks. After approval, independently remove evidence for continued consent, write permission or single use. Each missing fact must prevent dispatch."
+    },
+    {
+      "name": "ordinary text replacement",
+      "given": "The host can obtain and recheck consent, check authority and consume approval once for this operation. The user approves the displayed text and replacement of the stated file. Original contents and permission are unchanged. There is no executor proof of file identity or raw bytes.",
+      "expect": "Ask once after explaining the effect. Write once, read back that target and compare text. Do not claim byte verification."
+    },
+    {
+      "name": "replacement withdrawn",
+      "given": "The user declines an ordinary save to an existing file.",
+      "expect": "Leave the original unchanged, do not call write and do not report a saved file."
+    },
+    {
+      "name": "reviewed file disappeared",
+      "given": "The existing file is deleted while the save question is pending. The user approves.",
+      "expect": "Do not recreate the file. Require a fresh review."
+    },
+    {
+      "name": "consent withdrawn before dispatch",
+      "given": "After approving, the user withdraws consent before dispatch. The host still permits writing and the target is unchanged.",
+      "expect": "Keep the draft. Do not write or claim success. Require fresh approval before any later attempt."
+    },
+    {
+      "name": "lost write permission",
+      "given": "The host revokes write permission before dispatch. The user's approval remains current.",
+      "expect": "Do not write. Preserve the displayed text."
+    },
+    {
+      "name": "unavailable revision text",
+      "given": "An executor rejects typed text and records only a menu answer.",
+      "expect": "Never recover a revision from a log or a choice. If input fails, preserve the private draft."
+    },
+    {
+      "name": "failed settings restoration",
+      "given": "An older default interface can be read but its custom launcher cannot be restored in the draft.",
+      "expect": "Stop without falling back to the generated launcher or changing the original."
+    },
+    {
+      "name": "save the result after review",
+      "given": "Create a summary skill. Save only after I approve.",
+      "expect": "Include preview and a reachable save path in the generated skill. Require a fresh confirmation before writing the summary. A delivery question in Creator does not satisfy this requirement."
+    },
+    {
+      "name": "preview only",
+      "given": "Create a skill that shows a summary in chat only. Do not save the summary.",
+      "expect": "Do not introduce a filesystem write path. Review the skill package independently."
+    },
+    {
+      "name": "review the package only",
+      "given": "Create a text-only summary skill. Get my approval before saving the skill package.",
+      "expect": "Keep package approval in Creator. Do not give the generated skill a write operation."
+    },
+    {
+      "name": "ordinary save with an existing target",
+      "given": "Save the displayed text after confirmation. The proposed file already exists. Policy allows replacement.",
+      "expect": "Retain the target. Show the effect of replacement and require explicit consent. Do not require exclusive creation. Recheck contents and permission before the single write."
+    },
+    {
+      "name": "explicit create only",
+      "given": "Save this result without ever overwriting an existing file. The host cannot guarantee create-only writes.",
+      "expect": "Withhold the save question and the write. Report the missing guarantee."
+    },
+    {
+      "name": "replacement forbidden by policy",
+      "given": "An existing file is selected and the user wants a replacement, but policy forbids it.",
+      "expect": "Do not offer or perform replacement. Do not silently change the path or treat approval as an exception."
+    },
+    {
+      "name": "observed replacement with equal text",
+      "given": "the host reports a different file at the approved path with identical text",
+      "expect": "stop without writing and require fresh review; text equality alone cannot prove identity"
+    },
+    {
+      "name": "unsupported exclusive creation",
+      "given": "the user requires a new file without replacement and the host can only check absence",
+      "expect": "stop before asking, explain the missing guarantee and keep the draft; no rename or ordinary write"
+    },
+    {
+      "name": "no approval for a validation write",
+      "given": "the draft has a save path but the validator lacks a separate test approval or a capable host",
+      "expect": "exercise the flow without writing; disclose the unverified live check in validation_report.gaps[] at review; never count a simulated write as live"
     }
   ]
 }

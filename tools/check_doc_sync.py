@@ -9,10 +9,10 @@ import sys
 from pathlib import Path
 
 try:
-    from .aisp_hash import strict_json_loads
+    from .aisp_hash import prepare_output, strict_json_loads
     from .check_markdown_links import prose_lines
 except ImportError:  # pragma: no cover - standalone script
-    from aisp_hash import strict_json_loads
+    from aisp_hash import prepare_output, strict_json_loads
     from check_markdown_links import prose_lines
 
 
@@ -101,7 +101,7 @@ def check_protocol_structure(path: Path) -> list[str]:
     if sections != [str(index) for index in range(26)]:
         failures.append(f"{path}: numbered sections must appear exactly once in order (0-25)")
     m3 = re.findall(r"^- \*\*M3\*\* .+$", text, re.MULTILINE)
-    if len(m3) != 1 or r"^aisp\.skill\.v[0-9]+$" not in m3[0]:
+    if len(m3) != 1 or "`aisp.skill.v1`" not in m3[0]:
         failures.append(f"{path}: M3 must contain one intact versioned-profile rule")
     return failures
 
@@ -364,6 +364,7 @@ def _main(argv: list[str] | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    prepare_output()
     try:
         return _main(argv)
     except (OSError, ValueError, RuntimeError) as exc:

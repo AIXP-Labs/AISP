@@ -53,6 +53,52 @@
       ]
     },
     {
+      "path": "aisp_reference_tools/_aisop_reference.py",
+      "cases": [
+        {
+          "name": "bare AISOP program passes",
+          "kind": "positive",
+          "argv": [
+            "python",
+            "-B",
+            "aisp_reference_tools/_aisop_reference.py",
+            "evals/aisop-language-seed.json"
+          ],
+          "expected_exit": 0,
+          "expect_stdout_contains": [
+            "AISOP: Language check v1.0.0",
+            "Flow (main):",
+            "\"done\": {}"
+          ]
+        },
+        {
+          "name": "no input prints usage",
+          "kind": "boundary",
+          "argv": [
+            "python",
+            "-B",
+            "aisp_reference_tools/_aisop_reference.py"
+          ],
+          "expected_exit": 1,
+          "expect_stdout_contains": [
+            "Usage: python flow_runtime.py"
+          ]
+        },
+        {
+          "name": "AISP requires an adapter before a bare AISOP check",
+          "kind": "failure",
+          "argv": [
+            "python",
+            "-B",
+            "aisp_reference_tools/_aisop_reference.py",
+            "evals/candidate-seed.json"
+          ],
+          "expected_exit": 1,
+          "expect_stdout_contains": []
+        }
+      ]
+    },
+    {
       "path": "aisp_reference_tools/aisp_hash.py",
       "cases": [
         {
@@ -362,7 +408,10 @@
           "expected_exit": 0,
           "expect_stdout_contains": [
             "\"pass\": true",
-            "creator_regression"
+            "creator_regression",
+            "\"ask_revision\"",
+            "\"retries_used\": 2",
+            "\"terminal\": \"stopped\""
           ]
         },
         {
@@ -425,20 +474,18 @@
           "expect_stdout_contains": []
         },
         {
-          "name": "release gate rejects actual missing M7 interface",
+          "name": "release gate requires explicit workspace before checking a candidate",
           "kind": "boundary",
           "argv": [
             "python",
             "-B",
-            "-c",
-            "import pathlib, subprocess, sys, tempfile\nwith tempfile.TemporaryDirectory(prefix='aisp-m7-') as tmp:\n    parent = pathlib.Path(tmp)\n    candidate = parent / 'missing_interface_aisp'\n    candidate.mkdir()\n    (candidate / 'aisp.aisop.json').write_bytes(pathlib.Path('evals/candidate-seed.json').read_bytes())\n    subprocess.run([sys.executable, '-B', 'aisp_reference_tools/aisp_readme.py', str(candidate), '--write'], check=True)\n    result = subprocess.run([sys.executable, '-B', sys.argv[1], str(candidate), '--creator-root', '.', '--output-path', str(parent)])\n    sys.exit(result.returncode)",
-            "scripts/check_generated_candidate.py"
+            "scripts/check_generated_candidate.py",
+            "missing_interface_aisp",
+            "--creator-root",
+            "."
           ],
-          "expected_exit": 1,
-          "expect_stdout_contains": [
-            "AISP_E_CANDIDATE_SIDECAR_MISSING_DEFAULT",
-            "AISP_E_M7_SKILL_MD_MISSING"
-          ]
+          "expected_exit": 2,
+          "expect_stdout_contains": []
         },
         {
           "name": "release gate rejects missing candidate root",
@@ -449,6 +496,8 @@
             "scripts/check_generated_candidate.py",
             "missing_aisp",
             "--creator-root",
+            ".",
+            "--workspace",
             "."
           ],
           "expected_exit": 1,
@@ -467,12 +516,14 @@
           "argv": [
             "python",
             "-B",
-            "scripts/check_research_result.py"
+            "scripts/check_research_result.py",
+            "--check-citations"
           ],
-          "stdin": "{\"status\": \"complete\", \"findings\": [{\"claim\": \"A sourced claim\"}], \"citations\": [{\"id\": \"c1\", \"source\": \"local fixture\"}]}",
+          "stdin": "{\"status\": \"complete\", \"findings\": [{\"claim\": \"A correction needs a new review\", \"citation_ids\": [\"draft\"]}], \"citations\": [{\"id\": \"draft\", \"source\": \"local review fixture\"}], \"gaps\": []}",
           "expected_exit": 0,
           "expect_stdout_contains": [
-            "\"valid\": true"
+            "\"valid\": true",
+            "\"citation_issues\": []"
           ]
         },
         {

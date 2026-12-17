@@ -6,7 +6,7 @@
       "axiom_0": "Human_Sovereignty_and_Wellbeing",
       "id": "yijing_aisp",
       "name": "Yijing Divination",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "license": "Apache-2.0",
       "summary": "Cast and interpret an I Ching (Yijing) hexagram for a user's question.",
       "description": "Native AISP skill: clarify the question, cast a hexagram randomly, and interpret it for reflection (not deterministic prediction).",
@@ -86,30 +86,31 @@
       },
       "functions": {
         "clarify": {
-          "step1": "Identify the user's question and intent for the reading.",
+          "step1": "Use question when supplied, otherwise take the explicit question from the user message. Clarify a missing, empty or conflicting request before proceeding. Emit the resolved question only.",
           "output_mapping": "question",
           "execute_mode": "inline"
         },
         "cast": {
           "step1": "sys.code.exec('python', 'import random, json; print(json.dumps([random.randint(6,9) for _ in range(6)]))') -> lines",
           "step2": "sys.io.read('data/hexagrams.json') -> hexagram_table",
-          "step3": "Map lines (6/8 yin, 7/9 yang; 6/9 changing) to the primary and changing hexagram via hexagram_table.",
+          "step3": "Read the six lines bottom to top (6/8 yin, 7/9 yang; 6/9 changing). Emit a single hexagram object with primary and changed keys and changing lines. Look up both keys in the complete table of 64 hexagrams. If a key is missing, stop and report the missing key. If either entry lacks a nonblank string in name, report the affected key and stop before interpretation. Never guess a name.",
           "output_mapping": "hexagram",
           "execute_mode": "inline"
         },
         "interpret": {
           "step1": "sys.assert('hexagram != null', 'No hexagram has been cast')",
           "step2": "sys.io.read('data/interpretation_guide.md') -> guide",
-          "step3": "sys.llm.json('Interpret the hexagram for the question using guide. Set disclaimer exactly to: For reflection only, not deterministic prediction.', schema={summary:'string', guidance:'string', changing_lines:'array', disclaimer:'string'}) -> reading",
+          "step3": "sys.llm.json('Interpret the hexagram for the question using guide. Put the reading and any changing-line notes in a Markdown summary. Set disclaimer exactly to: For reflection only, not deterministic prediction.', schema={summary:'string', disclaimer:'string'}) -> reading",
           "step4": "sys.assert(\"reading.disclaimer == 'For reflection only, not deterministic prediction.'\", 'The required disclaimer must match the declared wording')",
-          "step5": "Render reading as Markdown.",
           "constraints": [
-            "Ground the interpretation in the cast hexagram and guide; do not fabricate hexagrams."
+            "Ground the interpretation in the cast hexagram and guide; do not fabricate hexagrams.",
+            "The sole output is the checked reading object. Present its summary and disclaimer unchanged, separated by one blank line. The disclaimer is the last line. Do not regenerate the text after the check."
           ],
-          "execute_mode": "inline"
+          "execute_mode": "inline",
+          "output_mapping": "reading"
         },
         "end_node": {
-          "step1": "Return the final Markdown reading.",
+          "step1": "Return reading unchanged.",
           "execute_mode": "inline"
         }
       }

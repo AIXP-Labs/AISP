@@ -31,6 +31,8 @@ Specifically:
 4. An `aisp_contract` MUST NOT override Axiom 0 or platform-level safety policy (see spec §0 Axiom and §8.1 Platform Policy Precedence): the strong `instruction` binds the model to the skill's own rules, never above platform / safety authority.
 5. Any future AISP version that removes or weakens Axiom 0 is, by definition, not a valid AISP version.
 
+> **Reading this decision alongside V1.0.0.** Check the required `system.content.axiom_0` field under M1. The presence of the closing seal alone cannot establish conformance. Apply §8.2 to an optional `system_prompt` to check for conflicts and duplication of the contract. Under §21 and EC6, authors must justify any removal of a safety constraint, reduction in risk level or expansion of tools. No justification can override Axiom 0 or bypass a required confirmation (SE7).
+
 ## Consequences
 
 ### What becomes easier

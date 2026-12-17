@@ -17,7 +17,11 @@ Schema: [`schemas/runtime-trace-v1.schema.json`](https://github.com/AIXP-Labs/AI
 
 A runtime trace records execution evidence for R-series checks that cannot be proven from a static `aisp.aisop.json` file.
 
-Relevant fields (the schema defines exact requiredness):
+Keep original traces private. For public examples, prefer synthetic records.
+If a redacted copy is needed, label it, remove identifying text and paths, and
+compute its own digest. Keep the original digest with the original record.
+
+The v1 schema requires `runtime`, `skill_id` and `events`. Each event must have a string `type`. A trace can satisfy these structural requirements and still lack evidence for a runtime rule.
 
 | Field | Description |
 |-------|-------------|
@@ -29,9 +33,31 @@ Relevant fields (the schema defines exact requiredness):
 | `events[]` | Execution events such as `contract_read`, `tool_enforcement`, `execute_mode_dispatch`, and `sys_call` |
 
 For `execute_mode_dispatch` events, the trace schema requires `node`, `mode`,
-and `dispatched_as`. A conformant R7 trace for an `execute_mode: "agent"` node
-uses `mode: "agent"` and `dispatched_as: "agent"`; `dispatched_as: "inline"`
-or a missing dispatch event fails the runtime trace check.
+and `dispatched_as`. The v1 reference checker requires at least one matching
+event for **every function declared as `agent`** in the skill. It cannot verify
+which branches a particular run took. A self-reported `skipped` event grants
+no exemption.
+
+Two failures retain the same code, `AISP_E_R7_COLLAPSED_INLINE`. Read the
+message for the reason.
+
+- **Missing evidence.** A declared agent has no matching event. The trace
+  cannot distinguish an unselected branch from an omitted dispatch record
+  or establish that the executor ran the function inline.
+- **Conflicting record.** A matching event reports `inline` in `mode` or
+  `dispatched_as`. The checker shows both recorded values. Every matching
+  event must report `agent` in both fields. A later valid record cannot
+  cancel an earlier conflict.
+
+The checked-in `evals/runtime-traces/hard-pass.json` files are synthetic
+coverage fixtures. Creator's fixture explicitly lists `filesystem`,
+`shell` and `web_search` so that a newly declared tool requires an updated
+fixture. It covers all five agents, including
+`design_skill` for creation and `design_evolution` for evolution. A single
+run that selects just one design branch falls short of this check. The
+stock fixture covers `analyze`, which an out-of-scope request can legitimately
+skip. Preserve each run separately. Never add unobserved events or combine
+runs to make a trace pass.
 
 For known inline nodes, including the default when `execute_mode` is omitted,
 any recorded dispatch must use both `mode: "inline"` and
@@ -39,13 +65,11 @@ any recorded dispatch must use both `mode: "inline"` and
 `AISP_E_R7_MODE_MISMATCH`. Inline events are not newly required for every node;
 this checks supplied records, not execution completeness or event authenticity.
 
-The zero-dependency CLI implements the published v1 trace's bounded shape,
-including required fields, types, enums and dispatch-event conditionals; it is
-not a generic JSON Schema engine. Agent nodes need dispatch evidence and every
-matching event must declare both mode and dispatch as agent. Later valid events
-cannot hide earlier non-agent records. Contradictory hard/non-hard tool evidence
-fails. A reported `runtime_conformant: true` still means no implemented check
-failed, not complete R-series conformance or authenticated execution.
+The zero-dependency CLI checks the published v1 trace's required fields, types,
+enums and dispatch-event conditionals. It does not implement a general-purpose
+JSON Schema engine. Contradictory hard/non-hard tool evidence
+fails. A reported `runtime_conformant: true` means no implemented check failed.
+It cannot certify complete R-series conformance or authenticate execution.
 
 The contract-read and visibility flags describe run-level claims, not initial
 pre-event state. If explicitly false while a corresponding affirmative event
@@ -60,7 +84,9 @@ Reference check:
 python -B tools/aisp_check_runtime_trace.py examples/aisp/stock_analysis_aisp examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json
 ```
 
-The checker currently verifies R1/R3/R6/R7 evidence and SE7 confirm bypass evidence. A top-level `tool_enforcement: "hard"` field is only an attestation. To count as hard tool evidence, a trace must also contain a `tool_enforcement` event, for example:
+An accepted v1 trace checks selected R1, R3, R6, R7 and SE7 claims. It cannot attest to actual delivery of the full contract to every context or the final response, nor does it establish the termination and delivery facts required by R8. Verify those separately.
+
+A top-level `tool_enforcement: "hard"` field is only an attestation. To count as hard tool evidence, a trace must also contain a `tool_enforcement` event, for example:
 
 ```json
 { "type": "tool_enforcement", "enforcement": "hard", "tools": ["filesystem", "shell"] }
@@ -72,11 +98,29 @@ The static validator can also consume runtime trace evidence to resolve `enforce
 python -B tools/aisp_validate.py --strict-tools --runtime-trace examples/aisp/stock_analysis_aisp/evals/runtime-traces/hard-pass.json examples/aisp/stock_analysis_aisp
 ```
 
-In strict tools mode, `enforced_by: tools` fails unless the trace is runtime-conformant for the same `skill_id` and contains matching hard `tool_enforcement` event evidence. A bare top-level hard declaration is reported as attested but not verified, and does not satisfy `--strict-tools`.
+When a rule uses `enforced_by: tools` and the trace is the only evidence, `--strict-tools` requires all three conditions.
+
+1. The trace matches the skill’s `skill_id` and passes runtime conformance checks.
+2. The trace declares `tool_enforcement: "hard"` at the top level.
+3. Hard `tool_enforcement` events in that run cover every declared tool.
+
+A top-level hard declaration alone lacks event evidence. Conversely, hard events without a top-level declaration can leave the trace checker at `runtime_conformant: true` with `AISP_W_R6_NO_DECLARATION`. The strict validator still fails that trace alone with `AISP_E_R6_TOOLS_NOT_HARD`.
+
+If the matching trace fails R7, the validator reports `AISP_E_R6_TRACE_NOT_CONFORMANT` with dispatch diagnostics in strict tools mode or `AISP_W_R6_TRACE_NOT_CONFORMANT` by default. Even complete hard tool events cannot override that failure. Without a tools binding, `--strict-tools` does not check dispatch. Run the trace checker separately to assess R7 for any skill.
+
+In Python, pass a full trace as `ToolEvidence(runtime_document=...)` to run the same checks as a trace file. The validator derives the skill identity, enforcement mode and events from that document. If you supply only `runtime_mode` and `runtime_events`, the validator checks event structure, tool coverage and conflicts for R6. Those fields alone cannot establish conformance with the other runtime rules.
+
+A single trace may have separate hard events for different tools. Together they must cover every tool in the skill's allow-list. An event without a `tools` field applies to all tools. An explicit empty list covers none. Duplicate names add no coverage. Do not pool records across runs. Partial coverage produces a trace warning and is insufficient on its own for a rule bound to tools.
+
+If a separate capability file is provided, the validator checks that file for full coverage and provenance. It cannot override a conflicting trace or a trace for a different skill. Even when the top-level declaration is absent, a hard event and an advisory or unknown event covering the same declared tool conflict. A capability file cannot establish hard enforcement for a tool whose observed enforcement was advisory or unknown. If an event also uses the legacy `mode` spelling for enforcement, conflicting enforcement values fail even when another event covers all tools.
 
 These are evidence-shape/consistency rules, not event authentication. A fabricated event may still satisfy them, and the checked-in traces are regression fixtures rather than independent live-run recordings. A strict PASS does not authenticate the runtime or prove that the recorded permission boundary physically held.
 
 ---
+
+### Reproduce the two checks
+
+The repository and source distribution include `tests/conformance/runtime.json` and the instructions in `tests/conformance/README.md`. The trace checker inspects a supplied observation. The package validator uses the same observation when evaluating an `enforced_by: tools` rule. In one validator invocation, the supplied trace is loaded once for all targets. Start a new invocation to inspect a changed trace. Reuse of a parsed document does not establish trust in its producer.
 
 ## Registry Manifest
 
@@ -101,6 +145,11 @@ Core fields:
 | `package_sha256` | Canonical hash of package content evidence; excludes top-level manifest `skill_path`, `source` and `commit` |
 | `resources[]` | Per-resource existence and content hash records |
 
+Review `--source` and `--commit` before writing a public manifest. The tool
+copies supplied values into the output. Omit private provenance or use a public
+repository URL without credentials, query strings or fragments and a public
+commit ID. A matching digest cannot detect a sensitive value in these fields.
+
 `package_sha256` is content evidence, not a trust proof. It is intentionally stable when the same skill folder is copied to another local directory or when registry-side `source` / `commit` metadata changes. Trust still comes from external provenance, registry policy, signatures, or human approval.
 
 Host-resolved absolute package paths are not added to these hash inputs. The exclusions refer only to top-level manifest metadata: keys or path strings already present inside the contract or program remain hashed as content. Do not recursively filter such content when reproducing the hashes.
@@ -109,8 +158,15 @@ Manifest 1.1 hashes the identity, contract/resource evidence and `program_sha256
 into `package_sha256`; 1.0 omitted the program body and therefore cannot detect
 business-function-only edits. Hashes change on migration to 1.1. Neither version
 automatically covers undeclared files or the generated SKILL.md executor
-configuration. Canonical JSON removes formatting/key-order differences; it does
-not normalize resource file bytes or authenticate an author.
+configuration. Resource records use the original file bytes.
+
+For example, the bundled skills declare `soulrun>=1.0.4` in `SKILL.md`. Record the
+interface digest separately. For a run, capture the resolved package version,
+engine version and build alongside the trace. A lower bound cannot identify the build.
+
+**JSON Flow entry order.** The reference tool sorts JSON object keys before hashing the program. JSON Flow uses the first declared node as its entry. For example, `{"a":{},"b":{}}` starts at `a`, while `{"b":{},"a":{}}` starts at `b`. If this is the only change, both `program_sha256` and `package_sha256` stay the same. A match cannot establish identical source bytes or execution order.
+
+When archiving a release, keep the manifest and separately record the SHA-256 of the original `aisp.aisop.json` bytes before parsing or reformatting. Compare that digest when restoring the file and inspect the first node of each JSON Flow graph. This extra record leaves the manifest format unchanged.
 
 The `--out` destination must not be the business-program file, a declared
 resource input or a filesystem alias of either, including hardlinks. Output
@@ -166,7 +222,9 @@ python -B tools/aisp_validate.py --tool-capabilities tests/fixtures/tool_capabil
 python -B tools/aisp_validate.py --strict-tools --tool-capabilities tests/fixtures/tool_capabilities/hard_tools.json examples/aisp/stock_analysis_aisp
 ```
 
-Without `--strict-tools`, advisory, missing, or self-attested-only evidence remains a warning. With `--strict-tools`, every declared tool for a skill using `enforced_by: tools` must have event-backed runtime trace evidence or provenance-bearing hard tool capability evidence. When both runtime trace and tool capability evidence are provided, non-hard or unprovenanced capability evidence is not silently overridden by a hard runtime trace.
+For a rule bound to `tools`, the validator warns about missing, advisory or unverified evidence by default. Under `--strict-tools`, a supplied capability file must declare `hard` enforcement for **every** tool in the skill’s allow-list, even if a trace already covers some or all tools.
+
+Include at least one non-blank string in the `provenance` object under `source`, `generated_by`, `runtime`, `registry` or `signature`. The validator checks that a claim is present. Verify its authenticity separately.
 
 The CLI checks the published v1 capability shape before consuming evidence:
 version `1.0`, required tool risk/enforcement fields, optional string arrays,

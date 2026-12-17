@@ -86,9 +86,7 @@ def _edges(spec):
 
 
 def _check_graphs(aisop, functions, issues):
-    """M1: every jsonflow aisop graph must be a legal flow — edges resolve, a
-    terminal exists and is reachable, no orphan nodes, every node has a function.
-    Graphs given as a string (mermaid flow_format) are not structurally parsed here."""
+    """Check direct JSON edges. Leave full reachability and routing to the reference checker."""
     if not isinstance(aisop, dict):
         return
     for gname, nodes in aisop.items():
@@ -99,9 +97,7 @@ def _check_graphs(aisop, functions, issues):
         if not nodes:
             _err(issues, "AISP_E_M1_GRAPH", "graph %r is empty" % gname)
             continue
-        names = list(nodes.keys())
-        nameset = set(names)
-        terminals = set()
+        nameset = set(nodes)
         for n, spec in nodes.items():
             if not isinstance(spec, dict):
                 _err(issues, "AISP_E_M1_GRAPH", "graph node %s.%s must be an object" % (gname, n))
@@ -116,25 +112,9 @@ def _check_graphs(aisop, functions, issues):
             for t in _edges(spec):
                 if t not in nameset:
                     _err(issues, "AISP_E_M1_EDGE", "%s.%s -> %r: no such node" % (gname, n, t))
-            if not spec.get("next") and not spec.get("branches"):
-                terminals.add(n)
-            if n not in functions:
-                _err(issues, "AISP_E_M1_NODE_FUNCTION", "node %s.%s has no function" % (gname, n))
-        if not terminals:
-            _err(issues, "AISP_E_M1_TERMINAL", "graph %r has no terminal node" % gname)
-        seen = set()
-        stack = [names[0]]
-        while stack:
-            x = stack.pop()
-            if x in seen or x not in nodes:
-                continue
-            seen.add(x)
-            stack += _edges(nodes[x])
-        unreachable = nameset - seen
-        if unreachable:
-            _err(issues, "AISP_E_M1_UNREACHABLE", "graph %r unreachable nodes: %s" % (gname, sorted(unreachable)))
-        if terminals and not (terminals & seen):
-            _err(issues, "AISP_E_M1_TERMINAL_UNREACHABLE", "graph %r: no terminal reachable from entry" % gname)
+            if ((spec.get("next") or spec.get("branches")) and n not in functions
+                    and "delegate_to" not in spec and not n.startswith("aisop.")):
+                _err(issues, "AISP_W_M1_NODE_FUNCTION", "check whether %s.%s needs a function" % (gname, n))
 
 
 def validate(folder):
@@ -193,9 +173,11 @@ def validate(folder):
         _err(issues, "AISP_E_M1_FIELD", "flow_format must be mermaid, jsonflow or hybrid")
     if system.get("loading_mode") != REQUIRED_LOADING_MODE:
         _err(issues, "AISP_E_M1_LOADING_MODE", "system.content.loading_mode must be 'node'")
-    instruction = user.get("instruction", "")
-    if not isinstance(instruction, str) or "aisp_contract" not in instruction or "RUN aisop.main" not in instruction:
-        _err(issues, "AISP_E_M1_INSTRUCTION", "instruction must name aisp_contract and RUN aisop.main")
+    instruction = user.get("instruction")
+    if not isinstance(instruction, str):
+        _err(issues, "AISP_E_M1_INSTRUCTION", "instruction must be a string")
+    elif instruction != "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main":
+        _err(issues, "AISP_E_M1_ENTRY_FORM", "instruction must exactly match the AISP entry")
     sid = system.get("id")
     if sid != name:
         _err(issues, "AISP_E_M2_ID_MISMATCH", "id (%r) != folder name (%r)" % (sid, name))
@@ -213,9 +195,8 @@ def validate(folder):
         _err(issues, "AISP_E_M1_MAIN", "aisop.main is missing")
     functions = user.get("functions")
     if not isinstance(functions, dict):
+        _err(issues, "AISP_E_M1_FUNCTIONS", "user.content.functions must be an object")
         functions = {}
-    if not functions:
-        _err(issues, "AISP_E_M1_FUNCTIONS", "user.content.functions is missing or empty")
     _check_graphs(aisop, functions, issues)
 
     # M3 (contract)
@@ -226,8 +207,8 @@ def validate(folder):
         _err(issues, "AISP_E_M3_CONTRACT", "user.content.aisp_contract is not a real object")
         contract = {}
     profile = contract.get("profile", "")
-    if not isinstance(profile, str) or not re.fullmatch(r"aisp\.skill\.v[0-9]+", profile):
-        _err(issues, "AISP_E_M3_PROFILE", "profile must match aisp.skill.v<major>")
+    if profile != "aisp.skill.v1":
+        _err(issues, "AISP_E_M3_PROFILE", "profile must be aisp.skill.v1")
     if "invocation" not in contract:
         _err(issues, "AISP_E_M3_INVOCATION", "aisp_contract.invocation is missing")
     if "non_negotiable" not in contract:
@@ -257,6 +238,8 @@ def validate(folder):
         fn = functions.get(node)
         if not isinstance(fn, dict) or not STEP_KEY_RE.fullmatch(step) or step not in fn:
             _err(issues, "AISP_E_M4_PHANTOM", "enforced_by %r points to a missing node/step" % eb)
+        elif mech not in ("sys.assert", "sys.io.confirm"):
+            _err(issues, "AISP_E_M4_NO_MECHANISM", "step binding must use sys.assert or sys.io.confirm")
         elif not re.match(re.escape(mech) + r"\s*\(", str(fn.get(step, "")).strip()):
             _err(issues, "AISP_E_M4_NO_MECHANISM", "%s.%s does not begin with %s" % (node, step, mech))
 
@@ -313,17 +296,19 @@ def validate(folder):
             _err(issues, "AISP_E_M1_FUNCTION_SHAPE", "function %r must be an object" % fname)
             continue
         step_items = _numeric_step_items(fn)
-        if not step_items:
-            _err(issues, "AISP_E_M1_STEP_SHAPE", "function %r must contain at least one numeric string step" % fname)
         for step_key, step_value in step_items:
             if not isinstance(step_value, str):
                 _err(issues, "AISP_E_M1_STEP_SHAPE", "function %r.%s must be a string" % (fname, step_key))
         if "on_error" in fn:
             routing = fn["on_error"]
+            # JSON error targets must exist in every owning graph. A terminal
+            # need not have a function. Mermaid and iterators need the full checker.
+            owners = [graph for graph in aisop.values() if isinstance(graph, dict) and fname in graph]
             if not isinstance(routing, dict) or any(
-                not isinstance(target, str) or not target or target not in functions for target in routing.values()
+                not isinstance(target, str) or not target or any(target not in owner for owner in owners)
+                for target in routing.values()
             ):
-                _err(issues, "AISP_E_M1_ON_ERROR", "function %r on_error must target existing function nodes" % fname)
+                _err(issues, "AISP_E_M1_ON_ERROR", "function %r has an invalid on_error node target" % fname)
         em = fn.get("execute_mode")
         valid_dispatch_intent = True
         if "execute_mode" not in fn:
@@ -352,14 +337,24 @@ def _report(issues):
     return {
         "m1_to_m6_pass": len(hard) == 0,
         "m7_checked": False,
-        "coverage_note": "Lightweight M1-M6 subset only; mandatory M7 requires the bundled reference validator and executor-interface check.",
+        "coverage_note": "Lightweight M1-M6 subset only. Full language, reachability, binding semantics and M7 require the bundled reference validator and executor-interface check.",
         "safety_pass": len(safety) == 0,
         "issues": issues,
     }
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1:
         print("usage: validate_aisp_skill.py <skill-folder>", file=sys.stderr)
-        sys.exit(2)
-    print(json.dumps(validate(sys.argv[1]), indent=2, ensure_ascii=False))
+        return 2
+    # Exit 0 means the report was produced. Consumers must inspect both flags.
+    print(json.dumps(validate(args[0]), indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

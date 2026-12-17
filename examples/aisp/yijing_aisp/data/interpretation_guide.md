@@ -1,18 +1,19 @@
-# Interpretation Guide (stub)
+# Reading a six-line cast
 
-A `read_only` reference resource for the `yijing_aisp` skill, declared in `aisp_contract.resources` and read by `interpret.step2` via `sys.io.read`. This stub illustrates the resource contract; a full guide would carry richer interpretive material.
+The first line drawn is the bottom line. Read the six values in draw order. For the primary key, write 0 for 6 or 8 and 1 for 7 or 9. For the changed key, flip only positions drawn as 6 or 9. Number changing lines from 1 at the bottom. Without a change, report one figure.
 
-## How to interpret a reading
+The first three digits form the lower trigram. The table lists the upper trigram first. For example, 7, 7, 9, 8, 8, 8 gives 111000 (11, Tai). Line 3 changes, producing 110000 (19, Lin). Reject a cast with a missing line or an unexpected value. If a key is missing from the table, report the lines and the lookup limitation. Never guess a name.
 
-1. **Anchor in the cast.** Ground every statement in the primary hexagram (and the changing hexagram, if any). Do not invent hexagrams that were not cast — this is enforced by the `interpret` node's `constraints` and the `aisop.main` ordering red line.
-2. **Read the changing lines.** Lines cast as 6 (old yin) or 9 (old yang) are *changing*; they point from the primary hexagram toward the changing hexagram and carry the most specific guidance.
-3. **Speak to the question.** Relate the hexagram's keyword and image to the user's clarified question, not to generic fortune-telling.
-4. **State the disclaimer.** Every reading MUST state that it is offered **for reflection, not deterministic prediction**. This is bound to `interpret.step4:sys.assert` as a `non_negotiable` red line — the reading is rejected if the disclaimer is absent.
+## Interpreting a result
 
-## Tone
+1. Start with the number, name and two trigrams. Use the six-bit key to distinguish names with similar pronunciations.
+2. Relate the keyword to the question. Treat changing lines as prompts to consider what might change. The table contains no individual line commentary.
+3. Give one practical reflection and close with the exact statement below. The assertion at `interpret.step4` checks the field. Check the last delivered line separately.
 
-Reflective, grounded, non-coercive. The reading supports the user's own judgment; it never overrides it (Axiom 0: Human Sovereignty and Wellbeing).
+For reflection only, not deterministic prediction.
 
-## Boundaries
+## Sources and scope
 
-A reading is offered for reflection only. It is **not** a substitute for professional medical, legal, or financial advice, and it does not predict outcomes. When a question calls for a professional, say so and decline to substitute a reading for that judgment — this matches `aisp_contract.invocation.when_not_to_use`.
+The sequence and traditional names come from the ancient Zhou Yi. The lower and upper trigram pairs were checked against the [Zhou Yi table](https://zh.wikisource.org/wiki/周易) and the [list of hexagrams](https://en.wikipedia.org/wiki/List_of_hexagrams_of_the_I_Ching). The order also corresponds to the [Unicode Yijing block](https://www.unicode.org/charts/PDF/U4DC0.pdf) starting at U+4DC0. Number 32 uses 恒, also written 恆.
+
+These teaching notes do not reproduce a modern translation or a chart. The English labels are brief glosses. The keywords are prompts for reflection, not predictions or quotations.

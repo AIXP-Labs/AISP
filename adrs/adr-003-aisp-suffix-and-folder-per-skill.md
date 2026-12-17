@@ -23,6 +23,8 @@ Options considered:
 3. **`_aisp` suffix**: the folder name equals `system.content.id` and ends with `_aisp` (e.g. `yijing_aisp`, `stock_analysis_aisp`), mirroring the convention the sibling AIAP protocol uses for `_aiap`. The suffix makes a skill folder self-identifying and naturally excludes non-skill folders: a glob `aisp/*_aisp/aisp.aisop.json` finds every skill and skips `_shared/`.
 4. **Custom resource layout**: `data/` / `scripts/` / etc. are not fixed; they are declared in `aisp_contract.resources`. `_shared/` (no `_aisp` suffix) holds cross-skill shared resources (`scope:shared`).
 
+> **Application in V1.0.0 (§§5–6, 13).** Use the full ID once. For example, the ID `yijing_aisp` names the folder `yijing_aisp/`. The `aisp/` parent describes a collection. Before distributing a skill on its own, copy any shared resources into that folder, set their scope to `skill`, and update paths, references and digests.
+
 ## Consequences
 
 ### What becomes easier

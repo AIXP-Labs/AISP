@@ -20,7 +20,9 @@ Axiom 0 asserts that an AISP skill must serve human interests and must never und
 In a skill body, it appears as a fixed field:
 
 ```json
-"axiom_0": "Human_Sovereignty_and_Wellbeing"
+{
+  "axiom_0": "Human_Sovereignty_and_Wellbeing"
+}
 ```
 
 AISP inherits Axiom 0 from the AISOP execution layer it is built on (and ultimately from HSAW, the highest axiom); every skill carries it, and no skill may opt out.
@@ -29,11 +31,11 @@ AISP inherits Axiom 0 from the AISOP execution layer it is built on (and ultimat
 
 ## Why Axiom 0 is Immutable
 
-Most specifications allow any aspect to change in a major version. AISP makes one exception: Axiom 0 is permanent.
+AISP V1.0.0 accepts exactly `aisp.skill.v1`. Corrections and tightened rules are published as dated revisions. The [CHANGELOG](https://github.com/AIXP-Labs/AISP/blob/main/CHANGELOG.md) explains how to migrate earlier packages. A published skill change SHOULD update its independent `system.content.version`. Axiom 0 takes precedence over all versioning decisions.
 
 | Aspect | Can a future version change it? |
 |--------|---------------------------------|
-| `aisp_contract` schema (`profile` major) | Yes (with a major version bump) |
+| `aisp_contract` schema | Yes. Only an incompatible contract format gets a new `profile`. |
 | Conformance rules (M / R / SE / EC) | Yes |
 | The `_aisp` suffix / file name | Yes (in principle) |
 | **Axiom 0** | **Never** |
@@ -54,7 +56,7 @@ Align Axiom 0: Human Sovereignty and Wellbeing. AISP — AI Skill Protocol V1.0.
 
 ### The `axiom_0` Field
 
-Every skill's `system.content` MUST declare `axiom_0: "Human_Sovereignty_and_Wellbeing"`. Conformance rule M1 checks its presence as part of "the skill is a legal AISOP program."
+Every skill's `system.content` MUST declare `axiom_0: "Human_Sovereignty_and_Wellbeing"`. M1 checks the exact AISP identity on the original program before standalone language checks.
 
 ### `sys.io.confirm` Forced-Blocking (SE7)
 
@@ -62,7 +64,7 @@ Security rule **SE7** makes the Axiom 0 invariant concrete: `sys.io.confirm` is 
 
 ### Inherited by Every Skill
 
-Because a skill body is an AISOP program, Axiom 0 propagates without restating it: the language carries it, the execution layer enforces it (`sys.io.confirm`), and the package cannot strip it.
+Every skill declares the same `axiom_0` value. Each confirmation reached during execution requires its own human response, including in subgraphs and retries. Neither a prior approval nor a low risk grade permits the executor to skip it.
 
 ---
 
@@ -78,16 +80,18 @@ Align Axiom 0: Human Sovereignty and Wellbeing. AISP — AI Skill Protocol V1.0.
 
 ## Soft-Read + Hard-Stop
 
-Axiom 0's strength comes from a two-layer model — the same model that distinguishes AISP from prose skills.
+Separate the model's instructions from the check the executor must perform when it reaches a protected step.
 
 | Layer | Mechanism | Strength |
 |-------|-----------|----------|
 | **Soft-read** | The model reads the contract and its `non_negotiable` rules in the user message (policy-as-prompt) | Soft — depends on the model attending to the rule |
-| **Hard-stop** | `non_negotiable.enforced_by → sys.*` (e.g. `sys.assert`, `sys.io.confirm`) is enforced by the runtime (policy-as-code) | Hard — holds regardless of whether the model "remembers" |
+| **Hard-stop** | `non_negotiable.enforced_by → sys.*` (e.g. `sys.assert`, `sys.io.confirm`) is enforced by the runtime (policy-as-code) | Verify that the executor reached the check and enforced its outcome |
 
-> The user-message contract makes the red line directly available in context; a conforming runtime must enforce its bound mechanism. Availability does not prove understanding, and declaring a binding does not prove execution. Both layers are required.
+For example, approving the `do_not_install` choice in the bootstrap tells the host to skip installation. Rejecting the confirmation raises `confirm_rejected`. Expiry raises `confirm_timeout`. None of those outcomes authorizes installation. Even the `install` choice covers only the verified plan and gives no permission for a later business action.
 
-Hard guarantees require actual enforcement of `sys.*`, required graph topology or genuinely restricted tools. Unsupported or unverified assertions must not be counted as hard checks, and real blocking confirmation must not be bypassed. See [enforced_by & sys.*](enforced-by-and-sys.md).
+> R3 requires the executor to deliver the original entry and complete contract before each working context's first step, including sub-agents. It must ensure references are read and keep the contract available through final composition.
+
+A rule bound to `aisop.main` guides the model. The checker verifies only that the graph exists. Required nodes and confirmations still cannot be skipped (R1). Bind a user protection to the specific `sys.io.confirm` or `sys.assert` step that checks it. Verify actual execution when reached (R2). Count a tool restriction only if the executor enforces it (R6). See [enforced_by & sys.*](enforced-by-and-sys.md).
 
 ---
 

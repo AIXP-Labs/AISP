@@ -14,34 +14,27 @@ Thank you for your interest in contributing to the AI Skill Protocol! This docum
 
 > **Stage Status (V1.0.0)**
 >
-> AISP is at an early specification stage (V1.0.0). The processes below describe the *target* governance model. Initial decisions are made by AIXP Labs core maintainers; community discussion period scales as the contributor base grows.
+> At this early stage of AISP V1.0.0, the AIXP Labs core maintainers decide normative changes under the [governance process](GOVERNANCE.md#decision-process).
 
 ## How to Contribute
 
 ### Reporting Issues
 
-- Use [GitHub Issues](https://github.com/AIXP-Labs/AISP/issues) to report bugs, suggest features, or propose specification changes
-- For specification changes, open an issue describing the proposal; maintainers apply the `spec-change` label
-- Provide clear descriptions with examples where possible
+- For vulnerabilities, follow the [private reporting instructions](SECURITY.md#reporting-a-vulnerability). Keep sensitive details out of public issues.
+- Use [GitHub Issues](https://github.com/AIXP-Labs/AISP/issues) for other bugs, features and specification changes. Maintainers apply the `spec-change` label to specification proposals.
+- For a reproducible bug, give the revision, working directory relative to the checkout, command, expected result and observed rule code. Use a minimal synthetic example. Remove local paths and private input from any output you share.
 
-### Discussion-Driven Development
+### What Happens to a Proposal
 
-Instead of submitting PRs directly:
-
-1. **Open an issue** describing your proposal, bug, or idea
-2. **Discuss** with maintainers — clarify scope, design, and approach
-3. **Wait for review** — significant proposals follow the [Specification Changes](#specification-changes) process below
-4. **If accepted**, maintainers will implement the change and credit you in commit/release notes
+Maintainers may ask for clarification in the issue. If they accept your suggestion, they implement it and credit you in the commit or release notes.
 
 ### Specification Changes
 
-Proposals affecting normative content (anything in `specification/`) follow this process:
+Anyone may propose an AISP specification change through GitHub Issues. Maintainers can also initiate revisions directly. No public discussion period is required at this stage.
 
-1. An issue with the `spec-change` label describing the proposed change
-2. A minimum 14-day discussion period for non-trivial changes (target governance model; current discussion windows scale with contributor count)
-3. An Architecture Decision Record (ADR) in `adrs/` for significant decisions
-4. Axiom 0 compliance review by maintainers
-5. Updated documentation reflecting the change
+1. Maintainers review Axiom 0 compliance, technical soundness and the effect on earlier packages.
+2. They decide the change, its version and whether and when to release it.
+3. For every normative change, update the specification, [CHANGELOG](CHANGELOG.md) and related documentation. Record the affected packages, migration steps and version decision in an Architecture Decision Record (ADR) in `adrs/`.
 
 ### Documentation Changes
 
@@ -62,7 +55,7 @@ These keywords MUST be capitalized when used in their normative sense.
 ### Terminology
 
 - Use "AISP skill" (not "AISP agent" or "AISP application") for a governed skill package
-- Use "skill folder" for an `aisp/<id>_aisp/` directory and "skill file" for its `aisp.aisop.json`
+- Use "skill folder" for `<id>/` (`aisp/<id>/` in a collection) and "skill file" for its `aisp.aisop.json`. The full `<id>` includes `_aisp`. Write `<stem>_aisp` only when showing how to form the ID.
 - Use "skill contract" for `user.content.aisp_contract`
 - Capitalize "Axiom 0" (it is a proper noun)
 - Write "Tier A" (execution) and "Tier S" (contract)
@@ -81,6 +74,17 @@ These keywords MUST be capitalized when used in their normative sense.
 
 ### Documentation Checks
 
+Before submitting changes, run `pwsh -NoProfile -File scripts/release_check.ps1 -PrivacyOnly`
+from the root of a clean source copy. It checks local files without running
+Git or the test suite. Keep personal settings, chat inputs and logs outside
+the checkout. Use synthetic evidence in public examples. Review the actual
+diff, site, packages and logs separately before sharing them.
+
+Keep agent session histories, browser captures (`.har`) and local authentication
+files out of public examples. A template such as `.env.example` still undergoes
+content checks. If a CI or release step fails, rerun that command privately.
+Share only a redacted reproduction. Keep original diagnostics outside the repository.
+
 Keep runtime/evolution caches, logs, private keys and local credential files out
 of distributable packages. `.gitignore` is protection against accidental addition,
 not access control, a secret scanner or removal of already tracked/history data.
@@ -95,11 +99,12 @@ SHAs and read-only contents permission, with credential persistence disabled;
 updating those pins requires a fresh upstream check. These settings do not prove
 that hosted CI or a complete vulnerability audit has passed.
 
-Use a clean source staging directory as well as an isolated environment: stale
-`*.egg-info/SOURCES.txt` can reintroduce files into sdist. `MANIFEST.in` filters
-the selected private patterns, while wheel package data stays disabled. The
-archive regression reinjects an old source list before each wheel/sdist build,
-checking each hook's actual input and private residue exclusions independently.
+Build from a clean source copy. Leave client history and archived sessions
+outside the copy. Keep [setup.py](setup.py) with the source. It gives each
+wheel build a fresh temporary directory so old files under `build/lib/` stay
+out of the wheel. `MANIFEST.in` filters known private paths from stale
+`*.egg-info/SOURCES.txt` lists. The regression tests supply both a stale
+list and a synthetic file left in the build directory.
 Selected public data controls remain in sdist, not in the tools-only wheel;
 required Python modules and legal files are compared byte-for-byte with the source
 in both formats, not merely checked for matching filenames.
@@ -111,11 +116,26 @@ for you. Without this required profile, an older or missing active backend makes
 this specific local test skip, not pass; use an
 isolated test environment rather than changing global packages automatically.
 
-The reference scripts run from the checkout without installing this repository.
-The `[dev]` extra declares jsonschema only. Optional developer installation is
-`python -m pip install -e ".[dev]"`; explicit `tools` packaging avoids flat-layout
-discovery errors. Source scripts do not require installation.
-Install `jsonschema>=4` separately for schema tests and pytest separately if used.
+Choose a setup for your task. Run commands from a trusted checkout with a Python 3.11+ environment outside the repository.
+
+| Task | Setup |
+|---|---|
+| Inspect a package or check documentation links | Run the source scripts directly with the standard library. |
+| Run schema and mandatory archive tests | Run `python -m pip install "jsonschema>=4" "setuptools>=84.1.0"` in the test environment. |
+| Work on the installed tools | Optionally use `python -m pip install -e ".[dev]"`. This includes `jsonschema`. Check the active environment separately for the archive test backend. |
+| Exercise a live example | In a separate environment, `python -m pip install -e ".[dev,soulrun]"` adds `soulrun>=1.0.4`. Follow the [first run guide](docs/guides/run-your-first-skill.md). |
+
+The offline suite needs no executor. Install `pytest` separately if you use it. Editable installs can create build metadata in the checkout. Use a clean copy for release checks.
+
+When editing documentation declared as a skill resource, review the generated README as well. For example, changing Creator's Chinese guide changes its resource digest. Preview the result before writing it.
+
+```bash
+python -B tools/aisp_readme.py examples/aisp/aisp_creator_evolution_aisp --print
+python -B tools/aisp_readme.py examples/aisp/aisp_creator_evolution_aisp --check
+```
+
+A mismatch is expected if the digest has changed. After reviewing the diff, replace `--print` with `--write` and repeat `--check`. Keep the English and Chinese guides aligned. Mirror any changes to published ADRs in both `adrs/` and `docs/adrs/`.
+
 To build the site, install its separate dependency in your chosen environment:
 
 ```bash

@@ -7,7 +7,8 @@
   "events": [
     {
       "type": "tool_enforcement",
-      "enforcement": "hard"
+      "enforcement": "hard",
+      "tools": ["filesystem", "shell", "web_search"]
     },
     {
       "type": "execute_mode_dispatch",

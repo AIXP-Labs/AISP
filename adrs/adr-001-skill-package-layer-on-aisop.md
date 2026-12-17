@@ -4,6 +4,8 @@
 
 Accepted
 
+> **Scope.** [ADR-007](adr-007-v1-conformance-and-migration.md) clarifies this decision. AISP reuses the AISOP language under §4.3. Execution requires an AISP-aware executor that recognizes the original entry and supplies the contract to each working context (R3–R4).
+
 ## Context
 
 When designing AISP, a fundamental architectural decision needed to be made about the protocol's scope. The AIXP ecosystem already includes a protocol that addresses the execution layer of the stack:
@@ -24,13 +26,13 @@ AISP is an **independent skill-package layer built on AISOP only**. It does not 
 4. **Red-line binding** — `non_negotiable.enforced_by → sys.*` (policy-as-code).
 5. **Conformance** — the M / R / SE / ST / EC rule families a skill and runtime must satisfy.
 
-A skill body (`aisp.aisop.json`) is structurally a legal AISOP V1.0.0 program. AISP's lifecycle (generation / evolution / distribution / registry) is **AISP-native and tool-agnostic**: it is handled by external tooling of the author's choice, not delegated to any other protocol. AISP builds on AISOP without rebuilding the engine, and it is a separate protocol from its AIXP siblings.
+A skill body (`aisp.aisop.json`) uses the AISOP V1.0.0 language with an AISP entry sentence. AISP's lifecycle (generation / evolution / distribution / registry) is **AISP-native and tool-agnostic**: it is handled by external tooling of the author's choice, not delegated to any other protocol. AISP builds on AISOP without rebuilding the engine, and it is a separate protocol from its AIXP siblings.
 
 ## Consequences
 
 ### What becomes easier
 
-- **No engine duplication**: AISP skills run on any AISOP runtime. There is no new interpreter to maintain.
+- **No engine duplication**: An AISP executor can reuse an AISOP interpreter. There is no new interpreter to maintain.
 - **Separation of concerns**: teams can evolve the language (AISOP) and the packaging (AISP) independently; AISP's lifecycle conformance is defined once and is tool-agnostic.
 - **One flag, not ten**: skills are "packaged AISOP applications" under a single AISP banner, rather than fragmenting into many new protocols.
 - **Independence**: AISP carries no dependency on any sibling protocol for its governance, lifecycle, or registry; adopters implement AISP against AISOP alone.
@@ -38,7 +40,7 @@ A skill body (`aisp.aisop.json`) is structurally a legal AISOP V1.0.0 program. A
 ### What becomes harder
 
 - **Dependency on the base layer**: AISP's guarantees are only as strong as the AISOP runtime beneath it. A skill that is perfectly packaged still depends on the underlying engine to enforce `sys.*`.
-- **Open-world coupling**: AISP relies on AISOP tolerating extra keys (`aisp_contract`, `license`) and not gating on the `protocol` value (see ADR-002 / §24). Closed-world AISOP validators reject AISP files.
+- AISP uses extra fields such as `aisp_contract` and `license`. Check the original AISP identity first. For standalone AISOP validation only, substitute `RUN aisop.main` for the instruction in memory (§4.3). Never save or run that copy.
 - **Lifecycle tooling is the author's responsibility**: because generation / evolution / distribution are tool-agnostic, AISP defines the conformance but ships no mandated toolchain; an adopter must supply (or choose) conforming tools.
 
 ---

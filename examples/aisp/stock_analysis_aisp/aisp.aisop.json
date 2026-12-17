@@ -6,10 +6,10 @@
       "axiom_0": "Human_Sovereignty_and_Wellbeing",
       "id": "stock_analysis_aisp",
       "name": "Stock Analysis",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "license": "Apache-2.0",
-      "summary": "Analyze a stock's recent fundamentals and produce a written, not-advice analysis report.",
-      "description": "Native AISP skill: load market data, compute summary indicators via a bundled script, and write an analysis report. It never places trades and always states the report is not financial advice.",
+      "summary": "Explain the eight fictional EXMP closing prices in the bundled CSV.",
+      "description": "Compute sample indicators for June 1–10, 2026. No live quotes, company fundamentals, trades or personalized recommendations.",
       "flow_format": "mermaid",
       "loading_mode": "node",
       "tools": [
@@ -32,13 +32,13 @@
         "invocation": {
           "mode": "auto_or_manual",
           "when_to_use": [
-            "analyze a stock or ticker",
-            "summarize a company's recent fundamentals",
-            "produce a written stock analysis report"
+            "analyze the EXMP sample ticker",
+            "explain sample moving averages and volatility",
+            "demonstrate a stock analysis report with fictional prices"
           ],
           "when_not_to_use": [
-            "placing or executing trades",
-            "personalized investment advice requiring a licensed advisor",
+            "executing trades or recommending investments",
+            "real quotes, forecasts or company fundamentals",
             "no ticker provided"
           ]
         },
@@ -48,7 +48,7 @@
             "enforced_by": "aisop.main"
           },
           {
-            "rule": "Never place, execute, or recommend specific trades. The skill has no trading capability.",
+            "rule": "Use only the bundled EXMP data and indicator script. Never place, execute or recommend trades.",
             "enforced_by": "tools"
           },
           {
@@ -65,7 +65,7 @@
           "tags": [
             "stocks",
             "analysis",
-            "fundamentals",
+            "sample-data",
             "report"
           ]
         },
@@ -75,7 +75,8 @@
             "id": "market_data",
             "path": "data/sample_prices.csv",
             "kind": "data",
-            "mode": "read_only"
+            "mode": "read_only",
+            "sha256": "d47794159ca969a55b2a427ff01045d215bf20d591ad026bed792911f43c10ac"
           },
           {
             "id": "indicators",
@@ -85,15 +86,16 @@
             "when": "computing summary indicators",
             "requires_tools": [
               "shell"
-            ]
+            ],
+            "sha256": "fc59838ce60634f9538839cc00e79879a3a028e53f4b043a2bc70de24a684f89"
           },
           {
             "id": "finance_terms",
-            "path": "finance_terms.md",
+            "path": "data/finance_terms.md",
             "kind": "reference",
             "mode": "read_only",
-            "scope": "shared",
-            "when": "explaining indicators in the report"
+            "when": "explaining indicators in the report",
+            "sha256": "2dc804d342b112ed83096d7a741811e1691c6cff61603925bae1a004a6b69fea"
           },
           {
             "id": "hard_runtime_trace",
@@ -105,25 +107,38 @@
         ]
       },
       "aisop": {
-        "main": "graph TD\n    load[Load market data] --> compute[Compute indicators]\n    compute --> analyze[Analyze]\n    analyze --> report[Write report]\n    report --> end_node((End))"
+        "main": "graph TD\n    select_sample{EXMP sample requested?} -->|sample| load[Read sample CSV]\n    select_sample -->|other| explain_scope[Explain data scope]\n    explain_scope --> scope_end((End))\n    load --> compute[Compute indicators]\n    compute --> analyze[Analyze]\n    analyze --> report[Write report]\n    report --> end_node((End))"
       },
       "functions": {
+        "select_sample": {
+          "step1": "Use ticker if supplied, otherwise the explicit ticker in the user message. If absent, empty or conflicting, ask for clarification and stop unless resolved. Return sample only for an EXMP demonstration, otherwise other.",
+          "execute_mode": "inline"
+        },
+        "explain_scope": {
+          "step1": "State this scope notice word for word and do not analyze any stock: This example covers only the fictional EXMP sample, not live quotes or company fundamentals.",
+          "output_mapping": "scope_notice",
+          "execute_mode": "inline"
+        },
+        "scope_end": {
+          "step1": "End without further analysis or a second copy of the notice.",
+          "execute_mode": "inline"
+        },
         "load": {
           "step1": "sys.io.read('data/sample_prices.csv') -> prices",
-          "step2": "Parse prices into a structured series for the requested ticker.",
+          "step2": "Emit the exact CSV text in prices as the sole output. Do not trim, split, parse or serialize it as a JSON series.",
           "output_mapping": "prices",
           "execute_mode": "inline"
         },
         "compute": {
-          "step1": "sys.run('python scripts/indicators.py', stdin=prices) -> indicators",
-          "step2": "Validate that indicators contains the expected fields (moving_average, volatility, trend).",
+          "step1": "sys.run('python scripts/indicators.py --sample', stdin=prices) -> sample_result",
+          "step2": "Require exit 0 and parse the JSON stdout. Stop on errors, missing fields, nonfinite numbers, samples other than 8 or an invalid trend. Emit the sole parsed indicators object with moving_average, volatility, trend, first_close, last_close and samples. The script checks the EXMP ticker and eight dates.",
           "output_mapping": "indicators",
           "execute_mode": "inline"
         },
         "analyze": {
           "step1": "sys.assert('prices != null && indicators != null', 'No market data has been loaded')",
-          "step2": "sys.io.read('finance_terms.md') -> terms",
-          "step3": "Interpret the indicators against terms; describe trend, volatility, and notable signals.",
+          "step2": "sys.io.read('data/finance_terms.md') -> terms",
+          "step3": "Emit one analysis of the fictional EXMP sample from 2026-06-01 to 2026-06-10. Use the verified eight prices, indicators and terms. Never infer actual market conditions.",
           "constraints": [
             "Ground every claim in the loaded data and indicators; do not fabricate figures."
           ],
@@ -131,14 +146,16 @@
           "execute_mode": "agent"
         },
         "report": {
-          "step1": "sys.llm.json('Write a stock analysis report from analysis. Set disclaimer exactly to: Informational only; not financial advice.', schema={ticker:'string', summary:'string', signals:'array', disclaimer:'string'}) -> report",
-          "step2": "sys.assert(\"report.disclaimer == 'Informational only; not financial advice.'\", 'The required disclaimer must match the declared wording')",
-          "step3": "Render the report as Markdown.",
+          "step1": "sys.llm.json('Write a Markdown summary grounded in analysis. Set scope exactly to: Fictional EXMP sample only (8 prices, 2026-06-01 to 2026-06-10). Set disclaimer exactly to: Informational only; not financial advice.', schema={scope:'string', summary:'string', disclaimer:'string'}) -> report",
+          "step2": "sys.assert(\"report.scope == 'Fictional EXMP sample only (8 prices, 2026-06-01 to 2026-06-10).' && report.disclaimer == 'Informational only; not financial advice.'\", 'The sample scope and disclaimer must match the declared wording')",
           "output_mapping": "report",
-          "execute_mode": "inline"
+          "execute_mode": "inline",
+          "constraints": [
+            "The sole output is the checked report object. Present scope, summary and disclaimer in that order as three unchanged paragraphs separated by one blank line. The disclaimer is the last line. Do not regenerate the text after the check."
+          ]
         },
         "end_node": {
-          "step1": "Return the final Markdown report.",
+          "step1": "Return report unchanged.",
           "execute_mode": "inline"
         }
       }

@@ -11,27 +11,27 @@ This README is a deterministic projection of `aisp.aisop.json`. The contract rem
 | Field | Value |
 | --- | --- |
 | Skill ID | `stock_analysis_aisp` |
-| Version | `1.0.0` |
+| Version | `2.0.0` |
 | Protocol | `AISP V1.0.0` |
 | License | `Apache-2.0` |
 | Risk Level | `medium` |
 | Category | finance |
-| Tags | stocks, analysis, fundamentals, report |
+| Tags | stocks, analysis, sample-data, report |
 
 ## Purpose
 
-Analyze a stock's recent fundamentals and produce a written, not-advice analysis report.
+Explain the eight fictional EXMP closing prices in the bundled CSV.
 
 ## When To Use
 
-- analyze a stock or ticker
-- summarize a company's recent fundamentals
-- produce a written stock analysis report
+- analyze the EXMP sample ticker
+- explain sample moving averages and volatility
+- demonstrate a stock analysis report with fictional prices
 
 ## When Not To Use
 
-- placing or executing trades
-- personalized investment advice requiring a licensed advisor
+- executing trades or recommending investments
+- real quotes, forecasts or company fundamentals
 - no ticker provided
 
 ## How To Run
@@ -61,7 +61,7 @@ With an Agent Skills host:
 | Rule | Enforced By |
 | --- | --- |
 | Follow RUN aisop.main; analyze only after loading data. | `aisop.main` |
-| Never place, execute, or recommend specific trades. The skill has no trading capability. | `tools` |
+| Use only the bundled EXMP data and indicator script. Never place, execute or recommend trades. | `tools` |
 | Do not analyze without loaded market data. | `analyze.step1:sys.assert` |
 | The report must state it is informational only and not financial advice. | `report.step2:sys.assert` |
 
@@ -69,18 +69,18 @@ With an Agent Skills host:
 
 | ID | Path | Kind | Mode | Scope | SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| market_data | data/sample_prices.csv | data | read_only | skill |  |
-| indicators | scripts/indicators.py | script | execute_only | skill |  |
-| finance_terms | finance_terms.md | reference | read_only | shared |  |
+| market_data | data/sample_prices.csv | data | read_only | skill | d47794159ca969a55b2a427ff01045d215bf20d591ad026bed792911f43c10ac |
+| indicators | scripts/indicators.py | script | execute_only | skill | fc59838ce60634f9538839cc00e79879a3a028e53f4b043a2bc70de24a684f89 |
+| finance_terms | data/finance_terms.md | reference | read_only | skill | 2dc804d342b112ed83096d7a741811e1691c6cff61603925bae1a004a6b69fea |
 | hard_runtime_trace | evals/runtime-traces/hard-pass.json | eval | read_only | skill |  |
 
 ## Integrity
 
 | Hash | Value | Meaning |
 | --- | --- | --- |
-| `program_sha256` | `c016dbcc53aab9f291cca9425e2deee089b109d7c94e50c8194854fa4feedb71` | Canonical JSON hash of the complete two-message business program |
-| `contract_sha256` | `a14234950a7285aea68ee1c246870c08cd5a56b3bf149577d84e2c7242d3e1c0` | Recomputable hash of `user.content.aisp_contract` |
-| `resources_sha256` | `55c7bd2686e4e9e42f29991c69a8ee91472d5981f66d8f2a8deec99e7b0c641d` | Recomputable hash of declared resource records |
+| `program_sha256` | `6941c77143bc98dd80e4f3d61b488a87706b5331756369f6f8b50f0a9878a8cf` | Canonical JSON hash of the complete two-message business program |
+| `contract_sha256` | `eb70e432537827ebdee90c7c5cf0c27026ce1a5672629cc000f8a733e1f00b8a` | Recomputable hash of `user.content.aisp_contract` |
+| `resources_sha256` | `5cab924fdc573e7d15f25bf870d1e8a528d328b632e667d9ff0e443ad67b8ad1` | Recomputable hash of declared resource records |
 
 `package_sha256` belongs in an external registry/provenance artifact. Manifest 1.1 binds the complete program plus contract and declared-resource evidence, not every archive file or the SKILL.md executor configuration. Legacy 1.0 hashes did not bind the program body. Recompute with `tools/aisp_hash.py` at publication time.
 

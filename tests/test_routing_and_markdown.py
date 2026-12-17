@@ -121,7 +121,7 @@ class RoutingAndMarkdownTests(unittest.TestCase):
                 valid = routing == {"default": "end_node"}
                 a = {r["code"] for r in validate_skill(skill)["results"]}
                 b = {r["code"] for r in light.validate(str(skill))["issues"]}
-                self.assertEqual("AISP_E_M1_ON_ERROR" not in a, valid)
+                self.assertEqual(not a.intersection({"AISOP_E_SUBGRAPH_SHAPE", "AISOP_E_SUBGRAPH_LOCAL_EDGE"}), valid)
                 self.assertEqual("AISP_E_M1_ON_ERROR" not in b, valid)
 
     def test_lightweight_rejects_bad_roles_ambiguous_json_and_edge_shapes(self):

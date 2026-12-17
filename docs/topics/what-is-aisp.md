@@ -1,12 +1,12 @@
 # What is AISP?
 
-The AI Skill Protocol (AISP) is a skill-package standard for AI. It defines how a reusable AI capability is **packaged**, **discovered**, **invoked**, and **governed** — turning a skill from prose advice into a self-contained, executable, governable unit. AISP exists because the current generation of AI skills lacks the foundational discipline that every other domain of software packaging takes for granted: a standard way to bundle, verify, and trust what gets shipped, with hard guarantees that hold regardless of whether the model "remembers" the rules.
+The AI Skill Protocol (AISP) defines how to package, discover and invoke a reusable skill. Authors declare rules in a contract and identify the checks their executor should perform. Reviewers can inspect the package before running it and compare the declared behavior with what happened.
 
 ---
 
 ## The Problem
 
-Today's dominant skill format — Agent Skills (`SKILL.md`) — is Markdown prose plus progressive disclosure. That is excellent for portability and human readability, but it leaves three structural gaps.
+An Agent Skills host can find a candidate through `SKILL.md`. To decide whether to run it, inspect the program, the rules protecting its actions and the files it can use.
 
 ### 1. Prose Skills Give No Executable or Governable Guarantee
 
@@ -14,11 +14,11 @@ A prose `SKILL.md` describes *what to do*. Its frontmatter and package layout ca
 
 ### 2. Trust by Prose
 
-A prose skill can *say* "always confirm before deleting" or "never give financial advice," but nothing **stops** the model if it ignores the line. A red line written as a sentence is a hope, not a guarantee. Worse, a skill can simply *claim* to be `verified` or `safe` — self-declared trust that a consumer has no way to mechanically check.
+To review “always confirm before deleting”, locate the confirmation call and trace every path to deletion. Then check the executor's records for the decision on the actual target. A `verified` label supplied by the skill itself cannot answer either question.
 
 ### 3. Supply-Chain Risk of SKILL.md
 
-Because a skill bundles resources (scripts, templates, data, sometimes remote URLs), and because those resources are loaded into a model's context or executed, `SKILL.md` packages carry a semantic supply-chain attack surface: undeclared files, path traversal, injected remote content, and over-broad tool authority. Prose offers no declared inventory of what counts as a resource, and no gate on how each is used.
+Inspect scripts, templates, data and launch commands before execution. Check the resource inventory against the actual files. Verify the launcher and module even before the bootstrap probes an installed version.
 
 ---
 
@@ -35,7 +35,9 @@ A native AISP skill =
   + optional sibling aisp/_shared/ resources (declared with shared scope)
 ```
 
-The skill's business source **is** the program. Its contract, `user.content.aisp_contract`, is a real JSON object in the user message carrying triggers, red-line bindings, discovery, risk and resource inventory. Hard guarantees require actual runtime enforcement of `sys.*`, graph topology or genuinely restricted tools. Static declarations alone are not enforcement; trust is **never** self-declared.
+The skill's business source **is** the program. Its contract, `user.content.aisp_contract`, is a real JSON object in the user message carrying triggers, red-line bindings, discovery, risk and resource inventory. A rule bound to `aisop.main` guides the model. M4 checks only that the graph exists for that binding. R1 still requires the executor to run required nodes without bypassing confirmation.
+
+For a promise such as “ask before saving”, bind the rule to the exact `sys.io.confirm` step and verify that the executor obtained approval for the write. R2 requires actual assertions and confirmations when reached. A `tools` list constrains the run only when the executor enforces permissions (R6).
 
 AISP does not rebuild an engine. Execution builds on **AISOP** (AISP's only base). Its lifecycle (generation / evolution / distribution) is AISP-native and tool-agnostic. AISP defines only the *package*.
 
@@ -45,10 +47,10 @@ AISP does not rebuild an engine. Execution builds on **AISOP** (AISP's only base
 
 | | Agent Skills (`SKILL.md`) | **AISP (this protocol)** |
 |---|---|---|
-| Nature | Prose instructions + progressive disclosure | **Executable flow + governable** (AISOP graph + `enforced_by → sys.*` hard constraints) |
-| Red lines | Sentences the model is asked to follow (soft) | `non_negotiable` bound to real mechanisms; machine-verifiable (M4) |
+| Nature | Prose instructions + progressive disclosure | **Executable flow and governance** with checkable bindings and separate evidence of runtime enforcement |
+| Red lines | Sentences the model is asked to follow (soft) | M4 checks `non_negotiable` references. Execution requires independent evidence. |
 | Trust | Can self-declare `verified` / `safe` | **Never self-declared** (M6); judged by registry / scanner / user |
-| Body | Markdown prose | A real AISOP V1.0.0 program (`aisp.aisop.json`) |
+| Body | Markdown prose | An `aisp.aisop.json` program with the AISP entry and AISOP V1.0.0 execution semantics (§4.3) |
 | Standardization | Cross-vendor open standard | AISP packaging plus a **required generated same-folder compatibility interface** |
 | Relationship | — | **Complementary**, not a replacement |
 
@@ -71,11 +73,11 @@ The contract holds only what the execution tier cannot express, or what a consum
 
 ## The Layered Chain
 
-AISP sits on top of AISOP and is run by a reference executor. Each domain has one job.
+AISP builds on AISOP. A conforming executor runs the skill.
 
 ### aisop.dev — Execution
 
-Defines the `.aisop.json` language: the execution graph (Mermaid / JSON flow), the `sys.*` system-call family, and the system/user execution model. A skill body (`aisp.aisop.json`) is structurally a legal AISOP V1.0.0 program. Neutral, static, foundational.
+AISOP defines graph syntax, the `sys.*` family and the system/user execution model. Use the exact AISP sentence and `aisp.skill.v1` profile. Only the language check substitutes `RUN aisop.main` in a copy (§4.3). Invalid AISP input must never fall back to ordinary AISOP execution.
 
 ### aisp.dev — Skill-Package (this protocol)
 
@@ -83,7 +85,7 @@ Defines the package itself: the folder-per-skill structure and `_aisp` suffix, t
 
 ### soulrun.dev — Executor (Default, Replaceable)
 
-SoulRun is the default reference executor; any conforming AISP/AISOP executor is allowed. It discovers skills, reads the contract, runs the graph, enforces real mechanisms and blocking gates, and dispatches agent nodes independently. No executor means no execution: hosts must not execute or continue the business program themselves. Five configuration strings and command exit 0 do not prove compatibility or completion.
+The bundled examples use [SoulRun](../guides/run-your-first-skill.md) with `soulrun>=1.0.4`. A skill can use any conforming AISP/AISOP executor. A host can discover a skill before it has an executor. To run it, the host must hand it to an executor that reads the contract, follows the graph, enforces blocking gates and dispatches agent nodes independently. If none is available, stop. Check the run's terminal state and actual delivery separately from the command's exit status.
 
 ```text
 DEFINES   →  aisop.dev   (the execution language a skill is written in)
@@ -107,7 +109,7 @@ EXECUTES  →  soulrun.dev (default reference executor; other conforming executo
 └─────────────────────────────────────────┘
 ```
 
-Complementary to AISP, **Agent Skills** provides the required generated same-folder compatibility interface (M7), handing execution to a conforming executor without duplicating the business program. No interface opt-out is allowed.
+AISP requires a generated `SKILL.md` in the same folder as the business program (M7). Agent Skills hosts can use this interface to discover the skill and hand it to a conforming executor. See [how the interface is generated and checked](interoperability-with-agent-skills.md).
 
 ---
 
@@ -116,12 +118,12 @@ Complementary to AISP, **Agent Skills** provides the required generated same-fol
 | Feature | Description |
 |---------|-------------|
 | **Executable Skill IR** | The skill body is a real AISOP V1.0.0 program, not another `SKILL.md`. The skill is the program. |
-| **Contract in the user message** | `user.content.aisp_contract` is a real object the model reads directly this turn — no JSON-in-string, no rendering gamble. |
+| **Contract in the user message** | The executor must deliver the original entry and complete business contract to every working model context, including sub-agents, before its first step. Verify that any supplied reference has been read. Keep the contract available through the final answer (R3). |
 | **Policy-as-code red lines** | `non_negotiable.enforced_by` binds rules to checkable mechanisms; actual hardness depends on runtime enforcement. |
-| **Folder-per-skill, `_aisp` suffix** | One self-contained folder (name == `id`, ends with `_aisp`); zippable / hashable as a registry unit. |
+| **Folder-per-skill, `_aisp` suffix** | The folder name equals `id` and ends with `_aisp`. [Copy shared dependencies into the skill](resources.md#_shared-scope) before standalone distribution. |
 | **Runtime-independent discovery** | `aisp_list.py` (zero-dependency) + `aisp_list.json` index + glob fallback. |
 | **Two tiers** | Heavy execution (Tier A) / lean contract (Tier S); no duplication. |
-| **Conformance** | M1–M7 (skill), R1–R7 (runtime), SE/ST (security), EC (ecosystem) — machine-verifiable. |
+| **Conformance** | M1–M7 package checks, R1–R8 runtime requirements, SE/ST security and EC ecosystem rules. Runtime claims require independent evidence. |
 | **Required `SKILL.md` interface** | M7 requires the generated same-folder executor bootstrap, with no opt-out. One version condition chooses direct execution or a consented, rechecked installation; business logic remains in the AISP program. |
 | **Axiom 0 enforcement** | Every skill inherits "Human Sovereignty and Wellbeing"; `sys.io.confirm` is forced-blocking. |
 

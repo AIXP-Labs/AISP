@@ -4,8 +4,8 @@
 This checker includes authoritative static M1-M7 validation and checks exposed
 by real candidate generation:
 
-* default output path semantics: absent output_path means sibling of this
-  creator skill, not cwd/repo/home
+* a fresh draft below an explicitly supplied run workspace, separate from
+  the creator package; this gate never approves an installation or replacement
 * deterministic README and SKILL.md projections
 * no candidate-internal aisp/ wrapper; any parent-level aisp/ registry is fixed
   external infrastructure outside creator scope
@@ -16,7 +16,9 @@ by real candidate generation:
 * parseable schema resources and behavior-case input parameter alignment
 * neutral candidate id / folder / SKILL.md name for known third-party source identity terms
 
-The checker does not intentionally edit candidates or use the network itself.
+Replay requires an empty, separately authorized private directory supplied
+by the caller. The gate creates a temporary copy there, checks it after each
+case and reads the draft back before accepting the result.
 Script cases execute code with the caller's permissions: this is NOT a sandbox
 or a read-only/no-network guarantee. Review/trust the tools, scripts and argv,
 and use an appropriately isolated host. Exit code 0 = pass, 1 = fail.
@@ -24,13 +26,17 @@ and use an appropriately isolated host. Exit code 0 = pass, 1 = fail.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
-from pathlib import Path
+import tempfile
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 
@@ -104,14 +110,30 @@ def load_skill(candidate_root: Path, report: dict[str, Any]) -> tuple[dict[str, 
     return (system if isinstance(system, dict) else {}, user if isinstance(user, dict) else {})
 
 
-def run_process(argv: list[str], cwd: Path, stdin: str | None = None, timeout: int = 30) -> dict[str, Any]:
+def child_environment() -> dict[str, str]:
+    """Pass launcher essentials only. The child still has normal OS access."""
+    env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR")
+           if key in os.environ}
+    env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
+               PYTHONNOUSERSITE="1", PATH=str(Path(sys.executable).parent) + os.pathsep + os.defpath)
+    return env
+
+
+def run_process(argv: list[str], cwd: Path, stdin: str | None = None, timeout: int = 30,
+                *, replay_root: Path | None = None) -> dict[str, Any]:
+    if replay_root is not None:
+        # script_argv has already bound python -B <absolute script>. Rebase
+        # both the script and cwd, leaving the case's own arguments intact.
+        script = Path(argv[2]).relative_to(cwd.resolve())
+        argv = [*argv[:2], str(replay_root / script), *argv[3:]]
+        cwd = replay_root
     proc = subprocess.run(
         argv,
         cwd=str(cwd),
         input=stdin,
         text=True,
         encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
+        env=child_environment(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=timeout,
@@ -125,15 +147,17 @@ def run_process(argv: list[str], cwd: Path, stdin: str | None = None, timeout: i
     }
 
 
-def check_location(candidate_root: Path, creator_root: Path, output_path: str | None, report: dict[str, Any]) -> None:
-    expected_parent = Path(output_path).resolve() if output_path else creator_root.parent.resolve()
+def check_location(candidate_root: Path, creator_root: Path, workspace: Path, report: dict[str, Any]) -> None:
+    expected_parent = workspace.resolve()
     actual_parent = candidate_root.parent.resolve()
-    if actual_parent != expected_parent:
+    if (not workspace.is_absolute() or actual_parent != expected_parent
+            or candidate_root.is_relative_to(creator_root)
+            or creator_root.is_relative_to(candidate_root)):
         add(
             report,
             "FAIL",
             "AISP_E_CANDIDATE_LOCATION",
-            f"candidate parent {actual_parent} does not match expected parent {expected_parent}",
+            f"draft must be directly in the absolute run workspace {expected_parent} and separate from Creator",
             candidate_root,
         )
 
@@ -163,19 +187,20 @@ def check_reference_tools(candidate_root: Path, creator_root: Path, report: dict
             if not isinstance(reports, list) or not reports or any(
                 not isinstance(item, dict) or item.get("conformant") is not True
                 or not isinstance(item.get("results"), list) or not item["results"]
-                or item.get("fail_count", 0) != 0 for item in reports
+                or type(item.get("fail_count")) is not int or item["fail_count"] != 0 for item in reports
             ):
                 raise ValueError("reference output is not a conformant JSON report")
             for item in reports:
                 for result in item["results"]:
-                    if not isinstance(result, dict):
-                        raise ValueError("reference result must be an object")
-                    if result.get("severity") == "FAIL" and result.get("passed") is not True:
-                        raise ValueError("reference output claims conformance despite a failed result")
-                    if result.get("severity") == "WARN":
-                        add(report, "WARN", str(result.get("code", "AISP_W_CANDIDATE_REFERENCE")),
+                    # A conformant native report may contain INFO/true and WARN/false only.
+                    if (not isinstance(result, dict) or result.get("severity") not in ("INFO", "WARN")
+                            or result.get("passed") is not (result["severity"] == "INFO")
+                            or not isinstance(result.get("code"), str) or not result["code"].strip()):
+                        raise ValueError("reference output contains a failed or malformed result")
+                    if result["severity"] == "WARN":
+                        add(report, "WARN", result["code"],
                             "Reference validator: " + str(result.get("message", "warning")), candidate_root)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             add(report, "FAIL", "AISP_E_CANDIDATE_REFERENCE_VALIDATION", str(exc), candidate_root)
 
     proc = run_process([sys.executable, "-B", str(readme), str(candidate_root), "--check"], creator_root)
@@ -269,7 +294,7 @@ def check_sidecar(
         if "examples" in rel_parts and "agent_skills_examples" in rel_parts:
             add(report, "FAIL", "AISP_E_CANDIDATE_EXTERNAL_BRIDGE", "old examples/agent_skills_examples bridge layout is forbidden", sidecar)
         if "/aisp/" in f"/{rel_text}/":
-            add(report, "FAIL", "AISP_E_CANDIDATE_NESTED_BRIDGE", "nested aisp/<id>_aisp bridge package layout is forbidden", sidecar)
+            add(report, "FAIL", "AISP_E_CANDIDATE_NESTED_BRIDGE", "nested aisp/<id> bridge package layout is forbidden", sidecar)
     if not (candidate_root / "SKILL.md").is_file():
         add(
             report,
@@ -324,27 +349,30 @@ def check_sidecar(
             add(report, "WARN", result["code"], "Bridge validator: " + str(result.get("message", "warning")), candidate_root / "SKILL.md")
 
 
+def resource_key(path: str) -> str:
+    """Use the §13 comparison spelling, retaining case, dotfiles and any forbidden '..'."""
+    return PurePosixPath(path.replace("\\", "/")).as_posix()
+
+
 def script_resources(user: dict[str, Any]) -> list[dict[str, Any]]:
-    contract = user.get("aisp_contract") if isinstance(user.get("aisp_contract"), dict) else {}
-    resources = contract.get("resources") if isinstance(contract.get("resources"), list) else []
+    # §13 leaves kind open. Only mode identifies the executable inventory.
     return [
         resource
-        for resource in resources
-        if isinstance(resource, dict)
-        and resource.get("kind") == "script"
-        and isinstance(resource.get("mode"), str)
+        for resource in contract_resources(user)
+        if isinstance(resource.get("mode"), str)
         and resource.get("mode") in SCRIPT_MODES
         and isinstance(resource.get("path"), str)
     ]
 
 
-def resource_paths(user: dict[str, Any]) -> set[str]:
-    contract = user.get("aisp_contract") if isinstance(user.get("aisp_contract"), dict) else {}
-    resources = contract.get("resources") if isinstance(contract.get("resources"), list) else []
+def evidence_paths(user: dict[str, Any]) -> set[str]:
+    """Creator requires the evidence file itself to be a read-only eval resource."""
     return {
-        resource.get("path", "").replace("\\", "/")
-        for resource in resources
-        if isinstance(resource, dict) and isinstance(resource.get("path"), str)
+        resource_key(resource["path"])
+        for resource in contract_resources(user)
+        if isinstance(resource.get("path"), str)
+        and resource.get("kind") == "eval"
+        and resource.get("mode") == "read_only"
     }
 
 
@@ -416,13 +444,18 @@ def load_script_evidence(candidate_root: Path, report: dict[str, Any]) -> dict[s
     return doc
 
 
-def normalize_argv(argv: list[Any]) -> list[str] | None:
-    if not isinstance(argv, list) or not argv or not all(isinstance(item, str) for item in argv):
+def script_argv(root: Path, rel: str, argv: list[Any]) -> list[str] | None:
+    """Bind this Creator's Python replay to the declared file, never just a data argument."""
+    if not argv or argv[0] not in ("python", "python3", "py"):
         return None
-    out = list(argv)
-    if out[0] in {"python", "python3", "py"}:
-        out[0] = sys.executable
-    return out
+    index = 2 if argv[1:2] == ["-B"] else 1
+    if len(argv) <= index or argv[index].startswith("-") or resource_key(argv[index]) != resource_key(rel):
+        return None
+    try:
+        script = confined_path(root, rel)
+    except (ValueError, OSError, RuntimeError):
+        return None
+    return [sys.executable, "-B", str(script), *argv[index + 1:]]
 
 
 def case_matches(proc: dict[str, Any], case: dict[str, Any]) -> list[str]:
@@ -433,10 +466,10 @@ def case_matches(proc: dict[str, Any], case: dict[str, Any]) -> list[str]:
     stdout = proc["stdout"]
     for needle in case.get("expect_stdout_contains", []) or []:
         if isinstance(needle, str) and needle not in stdout:
-            failures.append(f"stdout missing {needle!r}")
+            failures.append("stdout missing a required value")
     for needle in case.get("forbid_stdout_contains", []) or []:
         if isinstance(needle, str) and needle in stdout:
-            failures.append(f"stdout contains forbidden {needle!r}")
+            failures.append("stdout contains a forbidden value")
     return failures
 
 
@@ -448,7 +481,8 @@ def script_case_errors(case: Any) -> list[str]:
         errors.append("case name must be a non-empty string")
     if not isinstance(case.get("kind"), str) or case["kind"] not in SCRIPT_CASE_KINDS:
         errors.append("case kind must be positive, boundary or failure")
-    if normalize_argv(case.get("argv")) is None:
+    argv = case.get("argv")
+    if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
         errors.append("argv must be a non-empty string array")
     if not isinstance(case.get("stdin", ""), str):
         errors.append("stdin must be a string")
@@ -466,20 +500,87 @@ def script_case_errors(case: Any) -> list[str]:
     return errors
 
 
-def check_script_behavior(candidate_root: Path, user: dict[str, Any], report: dict[str, Any]) -> None:
+def replay_inventory(root: Path) -> dict[str, str]:
+    """Include generated files and extra files, which the protocol manifest may omit."""
+    root = root.resolve(strict=True)
+    inventory = {}
+    pending = [root]
+    while pending:
+        for path in pending.pop().iterdir():
+            key = path.relative_to(root).as_posix()
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                # A preserved link must resolve inside this particular copy.
+                path.resolve(strict=True).relative_to(root)
+                inventory[key] = "link:" + os.readlink(path)
+            elif getattr(info, "st_reparse_tag", 0):
+                raise ValueError(f"Cannot copy reparse point for replay: {key}")
+            elif stat.S_ISDIR(info.st_mode):
+                inventory[key] = "directory"
+                pending.append(path)
+            elif stat.S_ISREG(info.st_mode):
+                with path.open("rb") as stream:
+                    inventory[key] = hashlib.file_digest(stream, "sha256").hexdigest()
+            else:
+                raise ValueError(f"Cannot copy special file for replay: {key}")
+    return inventory
+
+
+def check_inventory(root: Path, expected: dict[str, str], report: dict[str, Any], stage: str) -> bool:
+    try:
+        actual = replay_inventory(root)
+    except (OSError, RuntimeError, ValueError) as exc:
+        add(report, "FAIL", "AISP_E_CANDIDATE_INPUT", f"{stage}: cannot verify package content: {exc}", root)
+        return False
+    if actual == expected:
+        return True
+    changed = sorted(key for key in expected.keys() | actual.keys() if expected.get(key) != actual.get(key))
+    add(report, "FAIL", "AISP_E_CANDIDATE_REPLAY_DRIFT", f"{stage}: package content changed: {changed}", root)
+    return False
+
+
+def private_replay_dir(workspace: Path | None, draft_parent: Path, creator: Path) -> Path | None:
+    """Check placement only. The host must grant access and keep this directory private."""
+    if workspace is None or not workspace.is_absolute():
+        return None
+    try:
+        root = workspace.resolve(strict=True)
+        if (not root.is_dir() or workspace.is_symlink()
+                or getattr(workspace.lstat(), "st_reparse_tag", 0)):
+            return None
+        for reserved in (draft_parent.resolve(), creator.resolve()):
+            if root.is_relative_to(reserved) or reserved.is_relative_to(root):
+                return None
+        return None if any(root.iterdir()) else root
+    except (OSError, RuntimeError):
+        return None
+
+
+def check_script_behavior(candidate_root: Path, user: dict[str, Any], report: dict[str, Any],
+                          *, original: dict[str, str] | None = None,
+                          replay_workspace: Path | None = None,
+                          creator_root: Path = Path(__file__).resolve().parents[1]) -> None:
     if has_failures(report):
         report["artifacts"]["script_cases_skipped"] = "static preflight failed"
         return
+    # A directory may resolve shared files. This gate delivers the skill alone.
+    for resource in contract_resources(user):
+        if resource.get("scope", "skill") == "shared":
+            add(report, "FAIL", "AISP_E_CANDIDATE_SHARED_RESOURCE",
+                "Copy the shared resource into this draft, update scope, references and digest, then recheck.",
+                candidate_root)
+            report["artifacts"]["script_cases_skipped"] = "standalone package required"
+            return
     scripts = script_resources(user)
     report["artifacts"]["script_resources"] = [script.get("path") for script in scripts]
     if not scripts:
         return
-    if "evals/script-behavior.json" not in resource_paths(user):
+    if "evals/script-behavior.json" not in evidence_paths(user):
         add(
             report,
             "FAIL",
             "AISP_E_CANDIDATE_SCRIPT_EVIDENCE_UNDECLARED",
-            "evals/script-behavior.json must be declared in aisp_contract.resources when executable scripts exist",
+            "evals/script-behavior.json must be declared in aisp_contract.resources with kind=eval and mode=read_only",
             candidate_root / "evals" / "script-behavior.json",
         )
     evidence = load_script_evidence(candidate_root, report)
@@ -489,18 +590,23 @@ def check_script_behavior(candidate_root: Path, user: dict[str, Any], report: di
     if not isinstance(entries, list):
         add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_EVIDENCE_SHAPE", "script behavior evidence must have scripts[]", candidate_root / "evals" / "script-behavior.json")
         return
+    declared = {resource_key(resource["path"]) for resource in scripts}
     by_path = {}
     for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not entry["path"]:
             add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_EVIDENCE_SHAPE", "each scripts[] entry must have a string path", candidate_root)
             continue
-        key = entry["path"].replace("\\", "/")
+        key = resource_key(entry["path"])
+        if key not in declared:
+            add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_EVIDENCE_SHAPE",
+                f"script evidence path {key!r} has no declared executable resource", candidate_root)
+            continue
         if key in by_path:
             add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_EVIDENCE_SHAPE", "duplicate script evidence path", candidate_root)
         by_path[key] = entry
     prepared = []
     for resource in scripts:
-        rel = resource["path"].replace("\\", "/")
+        rel = resource_key(resource["path"])
         entry = by_path.get(rel)
         if not isinstance(entry, dict):
             add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_EVIDENCE_MISSING", f"missing behavior evidence for script {rel}", candidate_root / rel)
@@ -518,27 +624,51 @@ def check_script_behavior(candidate_root: Path, user: dict[str, Any], report: di
             if errors:
                 add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_CASE_SHAPE", "; ".join(errors), candidate_root / rel)
                 continue
-            argv = normalize_argv(case.get("argv", []))
-            if argv is None or rel not in [arg.replace("\\", "/") for arg in argv]:
-                add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_CASE_ARGV", f"case for {rel} must run the declared script path without shell", candidate_root / rel)
+            argv = script_argv(candidate_root, rel, case["argv"])
+            if argv is None:
+                add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_CASE_ARGV", f"case for {rel} must use python [-B] followed by the declared script path", candidate_root / rel)
                 continue
             prepared.append((rel, case, argv))
     if has_failures(report):
         report["artifacts"]["script_cases_skipped"] = "script evidence preflight failed"
         return
-    for rel, case, argv in prepared:
-        try:
-            proc = run_process(argv, candidate_root, stdin=case.get("stdin", ""), timeout=case.get("timeout_seconds", 10))
-        except Exception as exc:  # noqa: BLE001
-            add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_CASE_RUN", f"case {case.get('name')} could not run: {exc}", candidate_root / rel)
-            break
-        report["artifacts"].setdefault("script_cases", []).append(
-            {"script": rel, "name": case["name"], "kind": case["kind"], "exit_code": proc["exit_code"]}
-        )
-        failures = case_matches(proc, case)
-        if failures:
-            add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_CASE_FAIL", f"case {case['name']} failed: {'; '.join(failures)}", candidate_root / rel)
-            break
+    private = private_replay_dir(replay_workspace, candidate_root.parent, creator_root)
+    if private is None:
+        add(report, "FAIL", "AISP_E_CANDIDATE_LOCATION",
+            "Script replay requires --replay-workspace with an existing, empty, absolute private directory "
+            "separate from the draft workspace and Creator.", candidate_root)
+        report["artifacts"]["script_cases_skipped"] = "no separate replay workspace"
+        return
+    if original is None:
+        original = replay_inventory(candidate_root)
+    with tempfile.TemporaryDirectory(dir=private, prefix=".replay-") as tmp:
+        replica = Path(tmp) / candidate_root.name
+        shutil.copytree(candidate_root, replica, symlinks=True)
+        if not check_inventory(replica, original, report, "Before replay"):
+            return
+        for rel, case, argv in prepared:
+            try:
+                proc = run_process(argv, candidate_root, stdin=case.get("stdin", ""),
+                                   timeout=case.get("timeout_seconds", 10), replay_root=replica)
+            except Exception as exc:  # noqa: BLE001
+                # TimeoutExpired includes the complete command. Do not log its arguments.
+                reason = "timed out" if isinstance(exc, subprocess.TimeoutExpired) else "launch failed"
+                add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_CASE_RUN", f"Script case {reason}", candidate_root / rel)
+            else:
+                report["artifacts"].setdefault("script_cases", []).append(
+                    {"script": rel, "name": case["name"], "kind": case["kind"], "exit_code": proc["exit_code"]}
+                )
+                failures = case_matches(proc, case)
+                if failures:
+                    add(report, "FAIL", "AISP_E_CANDIDATE_SCRIPT_CASE_FAIL",
+                        f"case {case['name']} failed: {'; '.join(failures)}", candidate_root / rel)
+            finally:
+                # A failed or timed-out run may have changed either tree before it stopped.
+                stage = f"After {rel} case {case['name']}"
+                check_inventory(replica, original, report, stage)
+                check_inventory(candidate_root, original, report, f"{stage} (original draft)")
+            if has_failures(report):
+                return
 
 
 def check_behavior_cases(candidate_root: Path, system: dict[str, Any], user: dict[str, Any], report: dict[str, Any]) -> None:
@@ -565,12 +695,12 @@ def check_behavior_cases(candidate_root: Path, system: dict[str, Any], user: dic
             )
         return
 
-    if rel not in resource_paths(user):
+    if rel not in evidence_paths(user):
         add(
             report,
             "FAIL",
             "AISP_E_CANDIDATE_BEHAVIOR_EVIDENCE_UNDECLARED",
-            "evals/behavior-cases.json must be declared in aisp_contract.resources when present",
+            "evals/behavior-cases.json must be declared in aisp_contract.resources with kind=eval and mode=read_only",
             path,
         )
     try:
@@ -619,28 +749,64 @@ def check_behavior_cases(candidate_root: Path, system: dict[str, Any], user: dic
     report["artifacts"]["behavior_cases"] = {"path": rel, "cases_checked": checked}
 
 
+def reject_private_inputs(root: Path) -> None:
+    """Stop before inventory, validation or replay. Never silently drop user files."""
+    private = {
+        ".git", ".env", ".envrc", ".pypirc", ".npmrc", ".netrc", "_netrc", ".git-credentials",
+        ".credentials.json", "credentials.json", "credentials.yaml", "credentials.yml",
+        "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml", "settings.local.json",
+        ".pgpass", ".my.cnf", "pip.conf", "pip.ini", ".claude.json", "private.pem",
+        "id_rsa", "id_dsa", "id_ecdsa", "id_ecdsa_sk", "id_ed25519", "id_ed25519_sk",
+    }
+    directories = {".env.example", ".secrets", ".ssh", ".aws", ".gnupg", ".kube", ".docker",
+                   ".venv", "venv", "env", ".idea", ".vscode", "aisp-demo-run"}
+    suffixes = (".env", ".key", ".ppk", ".p12", ".pfx", ".private.pem", ".bak", ".orig",
+                ".swp", ".swo", "~", ".log", ".har", ".jks", ".keystore", ".kdbx")
+
+    def unreadable(_error):
+        raise ValueError("Cannot inspect draft for private files.")
+
+    for folder, dirs, files in os.walk(root, onerror=unreadable):
+        parent = Path(folder).name.casefold()
+        for leaf in (*dirs, *files):
+            name = leaf.casefold()
+            if (name in private or (name.startswith(".env.") and leaf != ".env.example")
+                    or name.endswith(suffixes) or ".log." in name
+                    or (leaf in dirs and name in directories)
+                    or (parent == ".codex" and name in {"auth.json", "history.jsonl", "sessions"})
+                    or (parent == ".codex" and name == "archived_sessions" and leaf in dirs)
+                    or (parent == ".claude" and name == "history.jsonl")
+                    or (parent == ".claude" and name == "projects" and leaf in dirs)):
+                raise ValueError("Private file or directory in draft. Review locally before delivery.")
+
+
 def check_cache(candidate_root: Path, report: dict[str, Any]) -> None:
     bad: list[str] = []
     for path in candidate_root.rglob("*"):
         rel = path.relative_to(candidate_root).as_posix()
-        if path.is_dir() and path.name in CACHE_DIR_NAMES:
+        if path.is_dir() and path.name.casefold() in CACHE_DIR_NAMES:
             bad.append(rel)
-        elif path.is_file() and path.suffix in CACHE_FILE_SUFFIXES:
+        elif path.is_file() and path.suffix.casefold() in CACHE_FILE_SUFFIXES:
             bad.append(rel)
     if bad:
         add(report, "FAIL", "AISP_E_CANDIDATE_CACHE_RESIDUE", f"cache/build residue present: {bad}", candidate_root)
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description="Static preflight and executable regression gate for trusted AISP candidates; not a sandbox.")
-    parser.add_argument("candidate_root", help="Generated <id>_aisp candidate folder.")
+    parser.add_argument("candidate_root", help="Generated <id> candidate folder.")
     parser.add_argument("--creator-root", default=".", help="Creator skill root containing aisp_reference_tools/.")
-    parser.add_argument("--output-path", default="", help="User-provided output_path. Omit/empty means default sibling mode.")
+    parser.add_argument("--workspace", type=Path, required=True, help="Absolute current run workspace containing the draft.")
+    parser.add_argument("--replay-workspace", type=Path,
+                        help="For executable cases only, supply an authorized, empty, absolute private "
+                             "directory separate from Creator and the draft workspace.")
     args = parser.parse_args(argv)
 
     candidate_root = Path(args.candidate_root).resolve()
     creator_root = Path(args.creator_root).resolve()
-    output_path = args.output_path.strip() or None
     report: dict[str, Any] = {
         "candidate_root": str(candidate_root).replace("\\", "/"),
         "creator_root": str(creator_root).replace("\\", "/"),
@@ -652,10 +818,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         system, user = load_skill(candidate_root, report)
         if system:
-            check_location(candidate_root, creator_root, output_path, report)
+            check_location(candidate_root, creator_root, args.workspace, report)
             if candidate_root.name != system.get("id"):
                 add(report, "FAIL", "AISP_E_CANDIDATE_ID_MISMATCH", "candidate folder name must equal system.content.id", candidate_root)
             check_source_name_neutrality(candidate_root, system, report)
+        if system and not has_failures(report):
+            reject_private_inputs(candidate_root)
+        original = replay_inventory(candidate_root) if system and not has_failures(report) else None
         check_reference_tools(candidate_root, creator_root, report)
         if system:
             check_no_internal_aisp_wrapper(candidate_root, report)
@@ -665,8 +834,14 @@ def main(argv: list[str] | None = None) -> int:
             check_behavior_cases(candidate_root, system, user, report)
         check_cache(candidate_root, report)
         if user and not has_failures(report):
-            check_script_behavior(candidate_root, user, report)
+            check_script_behavior(candidate_root, user, report, original=original,
+                                  replay_workspace=args.replay_workspace, creator_root=creator_root)
             check_cache(candidate_root, report)
+            if original is not None and not has_failures(report):
+                # The protocol hash omits generated files. Bind the review to
+                # every file even for drafts with no executable resources.
+                if check_inventory(candidate_root, original, report, "After validation"):
+                    report["artifacts"]["review_inventory"] = dict(sorted(original.items()))
         elif user:
             report["artifacts"]["script_cases_skipped"] = "static preflight failed"
     except Exception as exc:  # noqa: BLE001

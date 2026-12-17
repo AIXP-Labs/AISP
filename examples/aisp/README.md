@@ -1,26 +1,23 @@
 # AISP Skills
 
-This folder is an example `aisp/` package root. Each skill is a folder
-`<id>_aisp/` containing `aisp.aisop.json`, required generated `SKILL.md` (M7), plus its
-own resources (custom layout, e.g. `data/`, `scripts/`). The folder name equals the
-skill `id` and **ends with `_aisp`** (mirroring the convention the sibling AIAP protocol uses for `_aiap`).
+This folder is an example `aisp/` collection. Each skill occupies a folder
+`<id>/` containing `aisp.aisop.json`, the required generated `SKILL.md` (M7) and
+its own resources (e.g. `data/` and `scripts/`). The folder name equals the
+full `system.content.id`, including the `_aisp` suffix.
 
 ## Discover skills
 
-- **Read the index** (default, safe, no execution): open `aisp_list.json`
-  (id, name, summary, path, category, tags, when_to_use, risk_level).
-- **Refresh the index**: run `python -B aisp_list.py --json` (re-scans folders, rewrites
-  `aisp_list.json`). Add `python -B aisp_list.py` to just print the list.
-- **Glob fallback**: read each `*_aisp/aisp.aisop.json` and look at its
-  `user.content.aisp_contract`.
+Run the commands on this page from `examples/aisp/` in a trusted checkout. To work from the repository root, use the [example guide](../README.md).
 
-> **Truth model.** The skill folders are the single source of truth; `aisp_list.py`
-> is the generator; `aisp_list.json` is the cache. If the JSON looks stale, re-run
-> the script. `_shared/` carries no `_aisp` suffix and is skipped automatically.
+1. Open [`aisp_list.json`](aisp_list.json) as data. Each `path` starts with `aisp/` and is relative to its parent collection root, `examples/` here. For example, `aisp/yijing_aisp/aisp.aisop.json` points to [this program](yijing_aisp/aisp.aisop.json).
+2. Read the program's full `user.content.aisp_contract`, including both invocation lists. If the index is absent or looks stale, inspect the `*_aisp/aisp.aisop.json` files directly.
+3. Review [`aisp_list.py`](aisp_list.py) before running it. Use `python -B aisp_list.py` to print visible skills or `python -B aisp_list.py --check` to check the cache without changing it.
+
+The local JSON cache retains `internal_only` entries even though the printed list omits them. Keep those entries out of external discovery.
 
 ## Run a skill
 
-Use the same-folder generated SKILL.md to hand execution to a conforming AISP/AISOP executor, SoulRun by default. The executor loads `<id>_aisp/aisp.aisop.json` and runs `aisop.main`; without an executor, stop rather than executing or continuing it yourself. Executor-mediated reads and user-requested code review remain allowed.
+Use the same-folder generated SKILL.md to hand execution to a conforming AISP/AISOP executor, SoulRun by default. The executor loads `<id>/aisp.aisop.json` and runs `aisop.main`. Without an executor, stop. Do not execute or continue the program yourself. Executor-mediated reads and user-requested code review remain allowed.
 The contract is `user.content.aisp_contract` (a real object the model reads directly).
 Resources are loaded only when a node reads or runs them. Required nodes are never
 skipped, and `sys.io.confirm` is never bypassed (Axiom 0).
@@ -28,30 +25,26 @@ skipped, and `sys.io.confirm` is never bypassed (Axiom 0).
 The interface has one version decision: a matching installed package version runs
 directly; proven absence or mismatch prompts for a matching installation. Consent
 is followed by installation and the same version recheck; refusal, failure or an
-unusable/unknown probe stops. The examples freeze `>=1.0.1`, not a protocol-wide
-minimum or a runtime latest lookup. Explicit `>=`/`==` requirements take precedence.
+unusable/unknown probe stops. All three interfaces specify `soulrun>=1.0.4`. Check the
+package version, not the engine number. Explicit `>=` or `==` requirements
+take precedence. See [setup and first run](../../docs/guides/run-your-first-skill.md)
+or [首次运行](../../docs/guides/run-your-first-skill_CN.md).
 
 ## Add a skill
 
-Create `<new_id>_aisp/aisp.aisop.json` where the folder name == `id` and ends
-with `_aisp`. Declare resources in `aisp_contract.resources`, bind each red line to a
-real mechanism via `non_negotiable.enforced_by`, then run `python -B aisp_list.py --json`.
-M7 requires generated same-folder SKILL.md: file existence, derived header and fixed
-executor-only bootstrap must match, with only five valid launch strings and one
-frozen version-policy object variable.
-No opt-out; business truth remains only in the AISP program. Static checks do not
-certify an executor, external trust or completed execution.
-Per-skill `README.md` files SHOULD be generated from `aisp.aisop.json`; release
-profiles treat them as required so standalone packages remain self-describing.
+1. Create `<id>/aisp.aisop.json` with the complete ID as the folder name. Declare resources in `aisp_contract.resources` and bind each rule through `non_negotiable[].enforced_by`.
+2. Generate the required `SKILL.md` (M7) and the recommended skill README. The strict README check requires both files. Follow the [authoring guide](../../docs/guides/first-aisp-skill.md) from the working directory it specifies.
+3. Validate the package. Back in `examples/aisp/`, run `python -B aisp_list.py --json` to **write** the updated cache. Review the diff and run `python -B aisp_list.py --check`.
+
+M7 checks the derived header and fixed bootstrap. Only five valid launch strings and a frozen version policy may vary. Inspect the actual executor and commands before use. The program remains authoritative.
 
 ## What's here
 
 | Skill | Risk | Demonstrates |
 |-------|:----:|-------------|
 | `yijing_aisp/` | low | Single-skill, read-only; `sys.code.exec` random cast; `enforced_by → sys.assert`; required same-folder Agent Skills `SKILL.md` compatibility interface |
-| `stock_analysis_aisp/` | medium | `data/` + `scripts/` + `_shared/`; `enforced_by: tools` ("never place trades"); not-advice disclaimer via `report.step2:sys.assert`; example-local runtime trace evidence; required same-folder Agent Skills `SKILL.md` compatibility interface |
-| `aisp_creator_evolution_aisp/` | medium | Creator/evolution meta-skill; creates, evolves, researches, validates, and reviews native AISP skills with embedded specification snapshots, reference tools, schemas, templates, replayable eval evidence, and required same-folder Agent Skills `SKILL.md` compatibility interface |
-| `_shared/` | — | Cross-skill shared resources (`finance_terms.md`); not a skill folder |
+| `stock_analysis_aisp/` | medium | local `data/sample_prices.csv`, `data/finance_terms.md` and `scripts/`; `enforced_by: tools` ("never place trades"); not-advice disclaimer via `report.step2:sys.assert`; example-local runtime trace evidence; required same-folder Agent Skills `SKILL.md` compatibility interface |
+| `aisp_creator_evolution_aisp/` | high | Creator/evolution meta-skill; creates, evolves, researches, validates, and reviews native AISP skills with embedded specification snapshots, reference tools, schemas, templates, replayable eval evidence, and required same-folder Agent Skills `SKILL.md` compatibility interface |
 
 ## Runtime evidence
 

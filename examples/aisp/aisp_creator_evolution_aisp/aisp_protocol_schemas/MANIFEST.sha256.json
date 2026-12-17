@@ -1,7 +1,7 @@
 {
   "manifest_version": "1.0",
   "directory": "aisp_protocol_schemas",
-  "snapshot_date": "2026-11-13",
+  "snapshot_date": "2026-12-12",
   "source_url": "https://github.com/AIXP-Labs/AISP/tree/main/schemas",
   "source_commit": "uncommitted-working-tree",
   "snapshot_state": "working_tree_revision",
@@ -11,8 +11,8 @@
   "files": [
     {
       "path": "aisp-contract-v1.schema.json",
-      "bytes": 5112,
-      "sha256": "e3a627960dad7f2c94ddb33ee72ceee0d650ab48b6a3f94d6440fb21356b6845"
+      "bytes": 4976,
+      "sha256": "285b5792dc0cbf011bb9219b47180c99a8ccc5afd77807c3ad2c43e9bb77c0c0"
     },
     {
       "path": "registry-manifest-v1.schema.json",

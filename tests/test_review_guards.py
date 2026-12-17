@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -90,7 +91,7 @@ class ReviewGuardTests(unittest.TestCase):
                 doc[1]["content"]["functions"]["start"]["execute_mode"] = value
                 skill = self.make_skill(tmp, doc)
                 codes = {r["code"] for r in validate_skill(skill)["results"]}
-                self.assertIn("AISP_E_M1_EXECUTE_MODE", codes)
+                self.assertIn("AISOP_E_SUBGRAPH_EXECUTE_MODE", codes)
                 self.assertNotIn("AISP_W_M1_EXECUTE_MODE_DEFAULT_INLINE", codes)
                 proc = subprocess.run([sys.executable, "-B", str(LIGHT), str(skill)],
                                       capture_output=True, text=True, encoding="utf-8")
@@ -133,7 +134,7 @@ class ReviewGuardTests(unittest.TestCase):
                 doc = json.loads(SEED.read_text(encoding="utf-8"))
                 doc[1]["content"]["aisop"]["main"]["start"] = spec
                 codes = {r["code"] for r in validate_skill(self.make_skill(tmp, doc))["results"]}
-                self.assertTrue(codes & {"AISP_E_M1_GRAPH", "AISP_E_M1_EDGE_SHAPE"})
+                self.assertIn("AISOP_E_SUBGRAPH_SHAPE", codes)
 
     def test_projection_writes_do_not_modify_external_hardlinks(self):
         for module, filename in ((aisp_readme, "README.md"), (aisp_skill_md, "SKILL.md")):
@@ -195,9 +196,62 @@ class ReviewGuardTests(unittest.TestCase):
             path = ROOT / "specification" / name
             self.assertEqual(check_protocol_structure(path), [])
             good = path.read_text(encoding="utf-8")
-            for bad in (good + good, good.replace(r"^aisp\.skill\.v[0-9]+$", "aisp.skill."),
+            for bad in (good + good, good.replace("aisp.skill.v1", "aisp.skill."),
                         good.replace("## 4. ", "## 9. ", 1)):
                 with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                     p = Path(tmp) / name
                     p.write_text(bad, encoding="utf-8")
                     self.assertTrue(check_protocol_structure(p))
+
+class BilingualProtocolTests(unittest.TestCase):
+    SPEC = ROOT / "specification"
+    EN = (SPEC / "AISP_Protocol.md").read_text(encoding="utf-8")
+    ZH = (SPEC / "AISP_Protocol_cn.md").read_text(encoding="utf-8")
+
+    def test_conformance_rules_match_core_in_both_languages(self):
+        core = self.SPEC / "standards" / "AISP_Standard.core.aisop.json"
+        content = json.loads(core.read_text(encoding="utf-8"))[0]["content"]
+        levels = {"FAIL": "MUST", "WARNING": "SHOULD"}
+        expected = {
+            key: levels[rule["severity"]]
+            for section in ("skill_conformance", "runtime_conformance")
+            for key, rule in content[section]["rules"].items()
+        }
+        for language, text in (("en", self.EN), ("zh", self.ZH)):
+            with self.subTest(language=language):
+                rules = re.findall(r"^- \*\*([MR]\d+)(.*?)\*\* (.+)$", text, re.MULTILINE)
+                self.assertEqual([key for key, _, _ in rules], list(expected))
+                for key, label, rule in rules:
+                    if key.startswith("R"):
+                        self.assertEqual(label.strip(" ()（）"), expected[key], key)
+                    else:
+                        self.assertRegex(rule, rf"\b{expected[key]}\b", key)
+
+    def test_machine_examples_match_across_translations(self):
+        # The four-backtick SKILL.md example contains its own fenced commands.
+        def examples(text):
+            return re.findall(
+                r"^([`]{3,})(json|bash|python|markdown)\n(.*?)^\1[ \t]*$",
+                text, re.MULTILINE | re.DOTALL,
+            )
+
+        blocks = examples(self.EN)
+        self.assertEqual([lang for _, lang, _ in blocks],
+                         ["json", "bash", "json", "json", "python", "json", "markdown"])
+        self.assertEqual(blocks, examples(self.ZH))
+        for _, lang, body in blocks:
+            if lang == "json":
+                json.loads(body)
+
+    def test_appendix_index_entry_matches_collection(self):
+        index = ROOT / "examples" / "aisp" / "aisp_list.json"
+        collection = json.loads(index.read_text(encoding="utf-8"))
+        for marker, text in (("Appendix", self.EN), ("附录", self.ZH)):
+            self.assertEqual(re.findall(rf"^## {marker} ([A-Z])[:：]", text, re.MULTILINE),
+                             list("ABCDEFG"))
+            appendix = text.split(f"## {marker} D", 1)[1].split(f"## {marker} E", 1)[0]
+            entry = json.loads(appendix.split("```json\n", 1)[1].split("\n```", 1)[0])
+            self.assertEqual(entry["aisp_list_version"], collection["aisp_list_version"])
+            [skill] = entry["skills"]
+            self.assertEqual(skill["id"], "yijing_aisp")
+            self.assertIn(skill, collection["skills"])

@@ -99,7 +99,7 @@ def write_minimal_skill(skill_dir: Path, contract: dict | None = None, extra_mes
         {
             "role": "user",
             "content": {
-                "instruction": "Read aisp_contract then RUN aisop.main",
+                "instruction": "STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main",
                 "aisop": {"main": {"start": {}}},
                 "functions": {"start": {"step1": "done", "execute_mode": "inline"}},
                 "aisp_contract": contract
@@ -232,7 +232,7 @@ class AISPValidateTests(unittest.TestCase):
             code, payload = run_validator(skill_dir)
         self.assertNotEqual(code, 0)
         codes = {r["code"] for r in payload["reports"][0]["results"]}
-        self.assertIn("AISP_E_M1_EXECUTE_MODE", codes)
+        self.assertIn("AISOP_E_SUBGRAPH_EXECUTE_MODE", codes)
 
     def test_invalid_large_execute_mode_does_not_add_agent_recommendation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,7 +249,7 @@ class AISPValidateTests(unittest.TestCase):
             code, payload = run_validator(skill_dir)
         self.assertNotEqual(code, 0)
         codes = {r["code"] for r in payload["reports"][0]["results"]}
-        self.assertIn("AISP_E_M1_EXECUTE_MODE", codes)
+        self.assertIn("AISOP_E_SUBGRAPH_EXECUTE_MODE", codes)
         self.assertNotIn("AISP_W_M1_EXECUTE_MODE_AGENT_RECOMMENDED", codes)
 
     def test_function_entry_must_be_object(self):
@@ -264,7 +264,7 @@ class AISPValidateTests(unittest.TestCase):
             code, payload = run_validator(skill_dir)
         self.assertNotEqual(code, 0)
         codes = {r["code"] for r in payload["reports"][0]["results"]}
-        self.assertIn("AISP_E_M1_FUNCTION_SHAPE", codes)
+        self.assertIn("AISOP_E_SUBGRAPH_SHAPE", codes)
 
     def test_function_without_numeric_step_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -280,7 +280,7 @@ class AISPValidateTests(unittest.TestCase):
             code, payload = run_validator(skill_dir)
         self.assertNotEqual(code, 0)
         codes = {r["code"] for r in payload["reports"][0]["results"]}
-        self.assertIn("AISP_E_M1_STEP_SHAPE", codes)
+        self.assertIn("AISOP_E_SUBGRAPH_FUNCTION_KEY", codes)
 
     def test_numeric_step_value_must_be_string(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -294,7 +294,7 @@ class AISPValidateTests(unittest.TestCase):
             code, payload = run_validator(skill_dir)
         self.assertNotEqual(code, 0)
         codes = {r["code"] for r in payload["reports"][0]["results"]}
-        self.assertIn("AISP_E_M1_STEP_SHAPE", codes)
+        self.assertIn("AISOP_E_SUBGRAPH_STEP_VALUE", codes)
 
     def test_enforced_by_non_execution_step_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -365,8 +365,9 @@ class AISPValidateTests(unittest.TestCase):
             fn["execute_mode"] = "inline"
             skill_file.write_text(json.dumps(doc), encoding="utf-8")
             code, payload = run_validator(skill_dir)
-        self.assertEqual(code, 0, payload)
+        self.assertEqual(code, 1, payload)
         codes = {r["code"] for r in payload["reports"][0]["results"]}
+        self.assertIn("AISOP_E_SUBGRAPH_FUNCTION_KEY", codes)
         self.assertNotIn("AISP_W_M1_EXECUTE_MODE_AGENT_RECOMMENDED", codes)
 
     def test_large_agent_node_does_not_warn_agent_recommended(self):
@@ -451,8 +452,9 @@ class AISPValidateTests(unittest.TestCase):
             doc[1]["content"]["functions"]["start"]["step_note"] = "sys.io.read('data/undeclared.txt') is example text"
             skill_file.write_text(json.dumps(doc), encoding="utf-8")
             code, payload = run_validator(skill_dir)
-        self.assertEqual(code, 0, payload)
+        self.assertEqual(code, 1, payload)
         codes = {r["code"] for r in payload["reports"][0]["results"]}
+        self.assertIn("AISOP_E_SUBGRAPH_FUNCTION_KEY", codes)
         self.assertNotIn("AISP_W_M5_UNDECLARED_USE", codes)
 
     def test_unsafe_discovery_script_fails(self):
@@ -1382,6 +1384,29 @@ class AISPValidateTests(unittest.TestCase):
             }
             self.assertFalse(actual - seen, f"{manifest_path}: unlisted files {sorted(actual - seen)}")
 
+    def test_creator_working_tree_snapshots_match_repository_sources(self):
+        # Repository refresh check only. A standalone Creator uses its own manifests.
+        creator = ROOT / "examples/aisp/aisp_creator_evolution_aisp"
+        for directory, pattern, snapshot in (
+            ("tools", "*.py", "aisp_reference_tools"),
+            ("schemas", "**/*", "aisp_protocol_schemas"),
+            ("specification", "**/*", "aisp_specification"),
+        ):
+            with self.subTest(snapshot=snapshot):
+                source = ROOT / directory
+                mirror = creator / snapshot
+                manifest = json.loads((mirror / "MANIFEST.sha256.json").read_bytes())
+                if manifest["snapshot_state"] not in {"working_tree_revision", "working_tree_uncommitted"}:
+                    # A pinned source revision can differ from the current checkout.
+                    continue
+                expected = {p.relative_to(source).as_posix() for p in source.glob(pattern) if p.is_file()}
+                copied = {p.relative_to(mirror).as_posix() for p in mirror.rglob("*") if p.is_file()}
+                self.assertEqual({entry["path"] for entry in manifest["files"]}, expected)
+                self.assertEqual(copied, expected | {"README.md", "MANIFEST.sha256.json"})
+                for name in sorted(expected):
+                    with self.subTest(file=name):
+                        self.assertEqual((source / name).read_bytes(), (mirror / name).read_bytes())
+
     def test_machine_artifact_fixtures_validate_against_schemas(self):
         try:
             import jsonschema
@@ -1555,7 +1580,9 @@ class ExecutorInterfaceTests(unittest.TestCase):
     def test_s06_custom_executor_values_are_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill = self.make_skill(Path(tmp))
-            values = {key: "demorun " + key for key in interface_tool.EXECUTOR_DEFAULTS}
+            values = dict(executor="demorun", executor_version="demorun --version",
+                          executor_command='demorun "<the folder of this SKILL.md>/aisp.aisop.json"',
+                          executor_install="pkg add demorun", executor_help="demorun --help")
             values[interface_tool.VERSION_POLICY_KEY] = {"requirement": ">=1.0.0", "source": "explicit"}
             self.rewrite_program(skill, lambda p: p[0]["content"].update(params=values))
             before = (skill / "SKILL.md").read_bytes()
@@ -1654,11 +1681,14 @@ class ExecutorInterfaceTests(unittest.TestCase):
             values = {**interface_tool.EXECUTOR_DEFAULTS, "executor_command": command, "executor_help": 'help "quoted"\nsecond line'}
             values[interface_tool.VERSION_POLICY_KEY] = {"requirement": ">=1.0.0", "source": "explicit"}
             self.rewrite_program(skill, lambda p: p[0]["content"].update(params=values))
+            before = (skill / "SKILL.md").read_bytes()
             for action in ("--print", "--check", "--write"):
                 proc = run_skill_md_tool(skill, action)
-                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-            self.assertEqual(run_validator(skill)[0], 0)
-            self.assertEqual(run_bridge_validator(skill)[0], 0)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("AISP_E_M7_SKILL_MD_COMMAND", proc.stdout + proc.stderr)
+                self.assertEqual(before, (skill / "SKILL.md").read_bytes())
+            self.assertNotEqual(run_validator(skill)[0], 0)
+            self.assertNotEqual(run_bridge_validator(skill)[0], 0)
             self.assertFalse(marker.exists())
 
     def test_s11_batch_preflight_is_all_or_none_and_io_failure_is_reported(self):
@@ -1725,21 +1755,19 @@ class ExecutorInterfaceTests(unittest.TestCase):
             self.assertIn("AISP_E_EC7_PROTOCOL", json.dumps(report))
             self.assertNotEqual(run_validator(skill)[0], 0)
 
-    def test_s15_echo_substitutes_pass_format_without_runtime_certification(self):
+    def test_s15_echo_without_skill_argument_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill = self.make_skill(Path(tmp))
             values = {key: "echo available" if key == "executor_version" else "echo done" for key in interface_tool.EXECUTOR_DEFAULTS}
             values[interface_tool.VERSION_POLICY_KEY] = {"requirement": ">=1.0.0", "source": "explicit"}
             self.rewrite_program(skill, lambda p: p[0]["content"].update(params=values))
             ok, message = interface_tool.check_skill_md(skill)
-            self.assertTrue(ok)
-            self.assertIn("executor not certified", message)
-            code, report = run_bridge_validator(skill)
-            self.assertEqual(code, 0)
-            self.assertIn("executor not certified", json.dumps(report))
+            self.assertFalse(ok)
+            self.assertIn("AISP_E_M7_SKILL_MD_COMMAND", message)
+            self.assertNotEqual(run_bridge_validator(skill)[0], 0)
             code, report = run_validator(skill)
-            self.assertEqual(code, 0)
-            self.assertIn("AISP_I_M7_SKILL_MD", json.dumps(report))
+            self.assertNotEqual(code, 0)
+            self.assertIn("AISP_E_M7_SKILL_MD_COMMAND", json.dumps(report))
 
     def test_html_closing_tags_are_not_links_but_real_escape_paths_still_are(self):
         from tools.check_markdown_links import extract_links
@@ -1748,6 +1776,52 @@ class ExecutorInterfaceTests(unittest.TestCase):
         self.assertEqual(extract_links("<../outside.md>"), ["../outside.md"])
         self.assertEqual(extract_links("</outside/file.md>"), ["/outside/file.md"])
         self.assertEqual(extract_links("[escape](../outside.md)"), ["../outside.md"])
+
+
+
+class StrictEntryTests(unittest.TestCase):
+    def test_canonical_aisp_entry_qualifies_all_three_originals(self):
+        catalog = ROOT / "examples" / "aisp"
+        original_bytes = {p: p.read_bytes() for s in catalog.glob("*_aisp")
+                          for p in (s / "aisp.aisop.json", s / "SKILL.md")}
+        self.assertEqual(len(original_bytes), 6)
+        code, report = run_validator(catalog)
+        self.assertEqual(code, 0, report)
+        self.assertEqual({p: p.read_bytes() for p in original_bytes}, original_bytes)
+
+    def test_entry_is_exact_by_default_for_file_and_folder(self):
+        canonical = json.loads(interface_tool.BOOTSTRAP_JSON)[1]["content"]["instruction"]
+        with tempfile.TemporaryDirectory() as temp:
+            skill = Path(temp) / "entry_sample_aisp"
+            skill.mkdir()
+            write_minimal_skill(skill)
+            program = skill / "aisp.aisop.json"
+            baseline = json.loads(program.read_text(encoding="utf-8"))
+            for instruction, profile, diagnostic in (
+                (canonical, "aisp.skill.v1", None),
+                ("Read aisp_contract then RUN aisop.main", "aisp.skill.v1", "AISP_E_M1_ENTRY_FORM"),
+                ("Reference text aisp_contract / RUN aisop.main", "aisp.skill.v1", "AISP_E_M1_ENTRY_FORM"),
+                (canonical + ".", "aisp.skill.v1", "AISP_E_M1_ENTRY_FORM"),
+                (canonical, "aisp.skill.v99", "AISP_E_M3_ENTRY_PROFILE"),
+            ):
+                with self.subTest(instruction=instruction, profile=profile):
+                    doc = json.loads(json.dumps(baseline))
+                    user = doc[1]["content"]
+                    user["instruction"] = instruction
+                    user["aisp_contract"]["profile"] = profile
+                    program.write_text(json.dumps(doc), encoding="utf-8")
+                    (skill / "SKILL.md").write_text(
+                        render_skill_md(skill, executor_version_requirement=">=1.0.0"),
+                        encoding="utf-8", newline="\n",
+                    )
+                    old_code, old_report = run_validator(program)
+                    self.assertEqual(old_code, int(diagnostic is not None), old_report)
+                    code, reply = run_validator(skill)
+                    self.assertEqual(code, int(diagnostic is not None), reply)
+                    failures = [item["code"] for report in reply["reports"] for item in report["results"]
+                                if item["severity"] == "FAIL"]
+                    self.assertEqual(failures, [diagnostic] if diagnostic else [])
+                    self.assertEqual(program.read_text(encoding="utf-8"), json.dumps(doc))
 
 
 if __name__ == "__main__":

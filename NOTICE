@@ -3,3 +3,13 @@ Copyright 2026 AIXP Labs AIXP.dev | AISP.dev
 
 This product includes software developed at
 AIXP Labs (https://aixp.dev/ | https://aisp.dev/).
+
+AISOP — AI Standard Operating Protocol
+Copyright 2026 AIXP Labs AIXP.dev | AISOP.dev
+
+This product includes software developed at
+AIXP Labs (https://aixp.dev/ | https://aisop.dev/).
+The Python reference in tools/_aisop_reference.py is an unmodified copy of
+reference/python/flow_runtime.py from AISOP v1.0.0 (Apache-2.0).
+Source: https://github.com/AIXP-Labs/AISOP/blob/646b121c6e2a3800eb3f71a46ab02f73db5988c7/reference/python/flow_runtime.py
+SHA-256: aa2c0aa179c2aa0290b8ad714e2af074f2ca4df780a41aded97b894c0e07eaf9

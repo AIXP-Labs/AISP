@@ -3,13 +3,13 @@
 > AISP Protocol — Conceptual Guide
 > Classification: Security Architecture
 
-AISP's security model is built around one observation: a skill's resources and its discovery script are the attack surface. Unlike prose skills, AISP declares every resource, gates how each is used, confines paths, and refuses self-declared trust. This document covers the attack surface, the security rules, the Axiom 0 invariant, and the ST1–ST6 threat taxonomy.
+Review a skill before running any command from its package. Start with the executor interface, the declared resources and any discovery script. During execution, check whether the host and executor actually enforce the declared limits.
 
 ---
 
 ## Introduction
 
-A native AISP skill bundles its program, required executor interface and declared resources (scripts, templates, data, sometimes remote URLs). The sibling `aisp/` directory may also contain the discovery script (`aisp_list.py`); it is not required inside each skill. These are attack surfaces, including malicious interface commands. AISP's defenses include resource inventory, mode gating, path confinement, least authority, no self-declared trust and blocking confirmation. Static checks do not prove those controls are enforced at runtime.
+A standalone skill bundles a program, a required executor interface and any declared resources. In a collection, `aisp_list.py` lives in the parent `aisp/` directory. Reading an index, running that script and starting a skill involve separate trust decisions.
 
 ---
 
@@ -25,7 +25,7 @@ The contract is deliberately placed in the user message, which makes it structur
 
 > An AISP runtime SHOULD treat skill packages (files and resources) as read-only during normal execution. Modifications happen only through a deliberate evolution/edit step.
 
-Normal invocation never rewrites the skill. Reading `data/` and running declared `execute_only` scripts are permitted; writing back into the skill folder is not. Mutation of `aisp.aisop.json` or any declared resource is reserved for a deliberate evolution/edit step (with a changelog entry and a security scan — see [Lifecycle](lifecycle.md)). This keeps the executed artifact identical to the audited/published one and protects the integrity that registry provenance (`contract_sha256` / `resources_sha256`) attests to.
+A node may use a declared resource only in its permitted mode. Reject writes to resources, including through aliases. Keep temporary work in the run workspace and verify the authorized location for deliverables. The execution cache may be removed. Changes to a packaged resource require a deliberate edit with a changelog entry and security scan. See [Resources](resources.md) and [Lifecycle](lifecycle.md).
 
 ---
 
@@ -33,7 +33,9 @@ Normal invocation never rewrites the skill. Reading `data/` and running declared
 
 > A runtime SHOULD declare whether its tool enforcement is hard (permissions actually enforced) or advisory. If advisory, `enforced_by: tools` MUST NOT be treated as a hard guarantee.
 
-A `non_negotiable` red line bound to `enforced_by: tools` (for example "never place trades", backed by the absence of a trading tool) is only a *hard* guarantee when the runtime truly enforces tool permissions. A runtime whose tool layer is advisory — it merely advertises a tool list the model is asked to respect — provides a soft constraint, equivalent to policy-as-prompt. Such a runtime SHOULD declare its enforcement as advisory, and consumers MUST NOT count `enforced_by: tools` as policy-as-code on it. A runtime's top-level `tool_enforcement: "hard"` declaration is an attestation, not independent proof; strict release gates require event-backed trace evidence or provenance-bearing tool capability evidence. Hard guarantees that do not depend on this distinction use `sys.*` instead (`<node>.stepN:sys.assert`, `sys.io.confirm`).
+For a rule such as “never place trades”, check whether the executor withholds unlisted capabilities and whether a permitted shell or code tool can perform the same action. An advisory list cannot enforce the rule. Even `tool_enforcement: "hard"` is a claim. Strict checks require an event-backed trace or provenance-bearing capability evidence. Review the origin of that evidence separately.
+
+Assertions and confirmations protect the conditions they actually check when reached. Check the path to the action as well. A reachable confirmation on one branch cannot establish that every branch gates the write.
 
 ---
 
@@ -43,6 +45,7 @@ Event/provenance fields and a matching executor version can still be self-report
 
 | Surface | Risk |
 |---------|------|
+| `SKILL.md` bootstrap | A well-formed command can resolve to the wrong executable, module or installation environment. Verify all three before even a version probe (§20.1). |
 | Resources (scripts / templates / data) | Injected payloads, over-broad execution, undeclared files |
 | Remote URLs | Indirect prompt injection via fetched content |
 | `aisp_list.py` | Running it executes code (discovery poisoning) |
@@ -55,13 +58,13 @@ Event/provenance fields and a matching executor version can still be self-report
 | Rule | Requirement |
 |------|-------------|
 | **SE1 — Path Confinement** | Each `resources[].path` is relative and confined to the skill folder or `_shared/`. No `../` escape, no absolute paths (reinforces core M5). |
-| **SE2 — Remote Resource Gate** | Remote URLs are disabled by default; access requires a `sys.io.confirm` gate. |
-| **SE3 — `mode` Gating** | `execute_only` scripts are not injected in full into the model; `read_only` resources are not executed; `read_and_execute` permits both. `mode` is a closed enum. |
-| **SE4 — Least Authority** | `kind:script` resources declare `requires_tools` (minimal); dangerous commands trigger `sys.io.confirm`. |
+| **SE2 — Local resources** | Require local files. Refuse remote addresses even with a confirmation. |
+| **SE3 — `mode` Gating** | Never supply any `execute_only` script content as model input. Never execute `read_only` resources. Only `read_and_execute` permits both. `mode` is a closed enum. |
+| **SE4 — Least Authority** | Scripts may list needed tools in `requires_tools`. The field grants no authority. Use `sys.io.confirm` for dangerous commands. |
 | **SE5 — Discovery Script Safety** | `aisp_list.py` is minimal, auditable, zero-dependency, and only writes `aisp_list.json`. Prefer reading the index; trust gate before execution. |
 | **SE6 — Trust Is Not Self-Declared** | No `trusted` / `verified` / `safe` self-assertion; trust is judged by registry / scanner / user (reinforces core M6). |
 | **SE7 — Axiom 0 Confirm Invariant** | `sys.io.confirm` is forced-blocking and MUST NOT be bypassed, regardless of `invocation.mode` or `risk_level`. |
-| **SE8 — Read-Only During Execution** | Skill files and resources are read-only during normal execution; modifications happen only through a deliberate evolution/edit step. |
+| **SE8 — Read-Only During Execution** | Runtimes SHOULD treat skill files and resources as read-only during normal execution. Modifications happen only through a deliberate evolution/edit step. |
 
 > **`aisp_list.py` guarantees (SE5, explicit).** `aisp_list.py` MUST be zero-dependency (standard library only) and human-auditable. It MUST NOT: access the network; import third-party packages; execute skill scripts; modify any file except `aisp_list.json`; read files outside the `aisp/` directory (except declared `_shared` metadata).
 
@@ -95,7 +98,7 @@ A file exists in the skill folder but is not declared in `aisp_contract.resource
 
 A resource references remote content carrying an injected payload.
 
-**Mitigation:** SE2 — remote URLs disabled by default; user confirmation gate.
+**Mitigation.** SE2 forbids remote addresses in the resource inventory. Verify the local file before use.
 
 ### ST4: Path Traversal / Resource Escape
 
@@ -119,7 +122,7 @@ A skill claims to be `verified` / `trusted` / `safe` to lower a consumer's guard
 
 ## Registry Provenance
 
-Trust is established **outside** the skill. A registry records provenance over the skill folder — `source` / `commit` / `contract_sha256` / `resources_sha256` — and generates trust / scoring / scanning results (AISP is registry-agnostic). A skill states only facts (its declared `risk_level`, its declared resources); a consumer, registry, or scanner decides whether to trust it. See [Discovery & Registry](discovery-and-registry.md).
+For a registry manifest, verify the source repository and commit independently. Manifest 1.1 binds the full business program and declared resource records. Its `package_sha256` excludes the top-level `source` and `commit` and does not automatically cover the generated interface. Review the actual `SKILL.md` and pin its digest separately. See [Discovery & Registry](discovery-and-registry.md).
 
 ---
 

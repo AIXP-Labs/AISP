@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import aisp_validate as validator
-from tools.aisp_hash import strict_json_loads
 from tools.aisp_readme import render_readme
 from tools.aisp_skill_md import render_skill_md
 
@@ -42,7 +42,120 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", str(script)], input=raw, capture_output=True,
                                 env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"})
         self.assertNotIn(b"Traceback", result.stderr)
-        return result.returncode, strict_json_loads(result.stdout.decode("utf-8"))
+        # CLI data can contain finite measurements beyond the AISOP program
+        # number range. Still reject duplicate JSON keys and non-finite floats.
+        def unique(pairs):
+            self.assertEqual(len(pairs), len(dict(pairs)))
+            return dict(pairs)
+
+        def finite(value):
+            number = float(value)
+            self.assertTrue(math.isfinite(number))
+            return number
+
+        data = json.loads(result.stdout.decode("utf-8"), object_pairs_hook=unique,
+                          parse_float=finite, parse_constant=finite)
+        return result.returncode, data
+
+    def test_local_readback_is_not_a_missing_package_resource(self):
+        write = "sys.io.write('note.txt', 'checked')"
+        read = "sys.io.read('note.txt') -> observed"
+
+        def codes(functions, resources=None):
+            report = validator.Reporter()
+            validator._check_resource_usage(resources or {}, functions, report, Path("aisp.aisop.json"))
+            return {r.code for r in report.results}
+
+        same = {"save": {"step5": read, "step4": write}}
+        self.assertFalse(codes(same))
+        self.assertFalse(codes({"save": {"step9": write.replace("note.txt", "便笺.txt"),
+                                         "step10": read.replace("note.txt", "便笺.txt")}}))
+        self.assertIn("AISP_E_SE3_MODE_GATE", codes(same, {"note.txt": {"mode": "read_only"}}))
+        for functions in (
+            {"save": {"step1": read, "step2": write}},
+            {"save": {"step1": write}, "check": {"step2": read}},
+            {"save": {"step1": write.replace("note", "other"), "step2": read}},
+            {"save": {"step1": write + " then continue", "step2": read}},
+            {"save": {"step1": write, "step3": read}},
+            {"save": {"step1": write.replace("note.txt", "../out"), "step2": read.replace("note.txt", "../out")}},
+            {"save": {"step1": "sys.io.write('note.txt')", "step2": read}},
+            {"save": {"step1": write.replace("note.txt", "no' 'te.txt"), "step2": read}},
+            {"save": {"step1": write.replace("checked", "check' 'ed"), "step2": read}},
+            {"save": {"step1": write.replace("'note.txt'", "('note.txt')"), "step2": read}},
+            {"save": {"step1": write, "step2": "sys.io.read('note.txt', 'other')"}},
+            {"save": {"step1": write, "step2": "sys.io.read('note.txt' '2')"}},
+            {"save": {"step1": write, "step2": read + ".field"}},
+        ):
+            with self.subTest(functions=functions):
+                self.assertIn("AISP_W_M5_UNDECLARED_USE", codes(functions))
+
+    def test_aisop_string_escapes_resolve_to_the_declared_resource(self):
+        path = "cards/\U0001F4DA.txt"
+        literal = r"cards/\ud83d\udcda.txt"
+        for form in ("sys.run", "sys.run.bg", "sys.run.timeout"):
+            timeout = ", 30" if form.endswith(".timeout") else ""
+            step = f'{form}(\'python "{literal}"\'{timeout})'
+            with self.subTest(step=step):
+                self.assertEqual(validator._extract_sys_run_scripts(step), [path])
+                self.assertEqual(self.codes(step, path), {"AISP_E_SE3_MODE_GATE"})
+                self.assertEqual(self.codes(step, path, "execute_only"), set())
+        read = f'sys.io.read("{literal}") -> card'
+        write = f"sys.io.write('{literal}', data)"
+        self.assertEqual(self.codes(read, path, "execute_only"), {"AISP_E_SE3_MODE_GATE"})
+        self.assertEqual(self.codes(read, path), set())
+        self.assertEqual(self.codes(write, path, "read_and_execute"), {"AISP_E_SE3_MODE_GATE"})
+        self.assertEqual(validator._extract_call_paths(r"sys.io.read('cards\/it\'s.txt')", "sys.io.read"),
+                         ["cards/it's.txt"])
+
+    def test_literal_prefix_is_not_a_complete_file_or_command_argument(self):
+        for name, value in (("sys.io.read", "card"), ("sys.io.write", "card"), ("sys.run", "python card")):
+            with self.subTest(name=name):
+                self.assertEqual(validator._extract_call_paths(f"{name}('{value}' + suffix)", name), [])
+        self.assertEqual(validator._extract_call_paths("sys.io.write('a,b)' , data)", "sys.io.write"), ["a,b)"])
+
+    def test_dynamic_command_does_not_depend_on_receiver_or_quoted_spaces(self):
+        for name in ("sys.run", "sys.run.bg", "sys.run.timeout"):
+            timeout = ", 30" if name.endswith(".timeout") else ""
+            for receiver in ("", " -> result", " -> result.field"):
+                with self.subTest(name=name, receiver=receiver):
+                    command = '\'python "my script.py"\''
+                    exact = f"{name}({command}{timeout}){receiver}"
+                    dynamic = f"{name}({command} + suffix{timeout}){receiver}"
+                    self.assertEqual(self.codes(exact, "my script.py"), {"AISP_E_SE3_MODE_GATE"})
+                    self.assertEqual(self.codes(dynamic, "my script.py"), set())
+                    self.assertEqual(self.codes(f"{name}(cmd{timeout}){receiver}", "my script.py"), set())
+
+    def test_declared_command_is_an_execution_operand_even_without_a_suffix(self):
+        for form in ("sys.run", "sys.run.bg", "sys.run.timeout"):
+            timeout = ", 25" if form.endswith(".timeout") else ""
+            for path in ("report", "生成 报告"):
+                step = f'{form}(\'"{path}" input\'{timeout})'
+                with self.subTest(step=step):
+                    self.assertEqual(self.codes(step, path), {"AISP_E_SE3_MODE_GATE"})
+                    self.assertEqual(self.codes(step, path, "execute_only"), set())
+                    self.assertEqual(self.codes(step, "input"), set())
+        self.assertEqual(self.codes("sys.run('reporting report')", "report"), set())
+
+    def test_declared_interpreter_and_its_script_are_checked_separately(self):
+        step = "sys.run('python scripts/tool.py input.py')"
+        self.assertEqual(self.codes(step, "python"), {"AISP_E_SE3_MODE_GATE", "AISP_W_M5_UNDECLARED_USE"})
+        report = validator.Reporter()
+        resources = {"python": {"mode": "read_only"}, "scripts/tool.py": {"mode": "read_only"}}
+        validator._check_resource_usage(resources, {"run": {"step1": step}}, report, Path("aisp.aisop.json"))
+        self.assertEqual([r.code for r in report.results], ["AISP_E_SE3_MODE_GATE"] * 2)
+        self.assertIn("'python'", report.results[0].message)
+        self.assertIn("'scripts/tool.py'", report.results[1].message)
+        self.assertEqual(self.codes("sys.run('python --version')", "python"), {"AISP_E_SE3_MODE_GATE"})
+        self.assertEqual(self.codes("sys.run('echo python')", "python"), set())
+        self.assertEqual(validator._extract_sys_run_scripts("sys.run('scripts/tool.py')", resources), ["scripts/tool.py"])
+
+    def test_shell_end_of_options_names_a_script_not_its_data(self):
+        for command in ("sh -- scripts/tool.sh data.py", "bash -- scripts/tool.sh data.py"):
+            step = f"sys.run('{command}')"
+            self.assertEqual(validator._extract_sys_run_scripts(step), ["scripts/tool.sh"])
+            self.assertEqual(self.codes(step, "scripts/tool.sh"), {"AISP_E_SE3_MODE_GATE"})
+        self.assertEqual(validator._extract_sys_run_scripts("sys.run('sh --')"), [])
+        self.assertEqual(validator._extract_sys_run_scripts("sys.run('sh -c -- file.sh')"), [])
 
     def test_whitespace_read_calls_cannot_read_execute_only_resources(self):
         for step in ("sys.io.read ('scripts/tool.py')", "sys.io.read\t(\n'scripts/tool.py')"):
@@ -181,7 +294,7 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                     self.assertIn("AISP_E_SE3_MODE_GATE", {r.code for r in report.results})
                     self.assertEqual(resources["scripts/tool.py"]["mode"], first)
 
-    def test_consistent_aliases_do_not_become_a_blanket_duplicate_ban(self):
+    def test_consistent_modes_still_reject_duplicate_normalized_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             skill = root / "simple_aisp"
@@ -193,7 +306,8 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
             ]}
             report = validator.Reporter()
             resources = validator._check_resources(contract, {}, skill, root, report, skill / "aisp.aisop.json")
-            self.assertEqual(report.results, [])
+            self.assertEqual([(r.code, r.severity) for r in report.results],
+                             [("AISP_E_M5_DUPLICATE_PATH", "FAIL")])
             self.assertEqual(len(resources), 1)
 
     def scoped_inventory(self, root):
@@ -219,7 +333,7 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                     validator._check_resources({"resources": list(order)}, {}, skill, root, report, skill / "aisp.aisop.json")
                     self.assertIn("AISP_E_SE3_MODE_GATE", {r.code for r in report.results})
 
-    def test_distinct_scopes_remain_valid_but_literal_usage_is_explicitly_ambiguous(self):
+    def test_distinct_scopes_still_require_distinct_resource_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             skill, entries = self.scoped_inventory(root)
@@ -227,17 +341,19 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                 with self.subTest(ids=[row["id"] for row in order]):
                     report = validator.Reporter()
                     resources = validator._check_resources({"resources": order}, {}, skill, root, report, skill / "aisp.aisop.json")
-                    self.assertEqual(report.results, [])
-                    validator._check_undeclared_files(resources, skill, report)
-                    self.assertEqual(report.results, [])
+                    self.assertEqual({r.code for r in report.results},
+                                     {"AISP_E_M5_DUPLICATE_PATH", "AISP_E_SE3_MODE_GATE"})
+                    self.assertTrue(all(r.severity == "FAIL" for r in report.results))
+                    self.assertEqual(resources["scripts/tool.py"]["mode"], order[0]["mode"])
+                    use = validator.Reporter()
                     validator._check_resource_usage(resources, {"node": {
                         "step1": "sys.io.read('scripts/tool.py')",
                         "step2": "sys.run('python scripts/tool.py')",
-                    }}, report, skill / "aisp.aisop.json")
-                    self.assertEqual([r.code for r in report.results], ["AISP_W_M5_AMBIGUOUS_USE"] * 2)
-                    self.assertTrue(all(r.severity == "WARN" for r in report.results))
+                    }}, use, skill / "aisp.aisop.json")
+                    self.assertEqual([r.code for r in use.results], ["AISP_E_SE3_MODE_GATE"])
+                    self.assertIn("step1" if order[0]["mode"] == "execute_only" else "step2", use.results[0].message)
 
-    def test_cross_scope_warning_cannot_downgrade_an_operation_all_modes_forbid(self):
+    def test_cross_scope_duplicate_fails_even_if_one_or_both_modes_allow_use(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             skill, entries = self.scoped_inventory(root)
@@ -251,14 +367,46 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                         rows.reverse()
                     report = validator.Reporter()
                     resources = validator._check_resources({"resources": rows}, {}, skill, root, report, skill / "aisp.aisop.json")
-                    validator._check_resource_usage(resources, {"node": {"step1": step}}, report, skill / "aisp.aisop.json")
-                    denied = not ({local_mode, shared_mode} & permitted)
-                    expected = "AISP_E_SE3_MODE_GATE" if denied else "AISP_W_M5_AMBIGUOUS_USE"
-                    self.assertEqual([r.code for r in report.results], [expected])
-                    self.assertEqual(report.results[0].severity, "FAIL" if denied else "WARN")
+                    expected = {"AISP_E_M5_DUPLICATE_PATH"}
+                    if local_mode != shared_mode:
+                        expected.add("AISP_E_SE3_MODE_GATE")
+                    self.assertEqual({r.code for r in report.results}, expected)
+                    self.assertTrue(all(r.severity == "FAIL" for r in report.results))
+                    use = validator.Reporter()
+                    validator._check_resource_usage(resources, {"node": {"step1": step}}, use, skill / "aisp.aisop.json")
+                    self.assertEqual([r.code for r in use.results],
+                                     [] if rows[0]["mode"] in permitted else ["AISP_E_SE3_MODE_GATE"])
 
-    def write_scoped_skill(self, root, local_mode, shared_mode, step):
+    def test_unique_scoped_paths_enforce_each_mode_independently_in_either_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skill, entries = self.scoped_inventory(root)
+            shared = root / "_shared/scripts/shared.py"
+            shared.write_text("pass", encoding="utf-8")
+            modes = ("read_only", "execute_only", "read_and_execute")
+            for local, other, reverse in itertools.product(modes, modes, (False, True)):
+                with self.subTest(local=local, shared=other, reverse=reverse):
+                    rows = [dict(entries[0], mode=local), dict(entries[1], path="scripts/shared.py", mode=other)]
+                    if reverse:
+                        rows.reverse()
+                    report = validator.Reporter()
+                    resources = validator._check_resources({"resources": rows}, {}, skill, root, report, skill / "aisp.aisop.json")
+                    validator._check_undeclared_files(resources, skill, report)
+                    self.assertEqual(report.results, [])
+                    for path, mode in (("scripts/tool.py", local), ("scripts/shared.py", other)):
+                        for call, allowed in ((f"sys.io.read('{path}')", mode != "execute_only"),
+                                              (f"sys.run('python {path}')", mode != "read_only"),
+                                              (f"sys.io.write('{path}', 'data')", False)):
+                            use = validator.Reporter()
+                            validator._check_resource_usage(resources, {"node": {"step1": call}}, use, skill / "aisp.aisop.json")
+                            self.assertEqual([(r.code, r.severity) for r in use.results],
+                                             [] if allowed else [("AISP_E_SE3_MODE_GATE", "FAIL")])
+
+    def write_scoped_skill(self, root, local_mode, shared_mode, step, *, duplicate=False):
         skill, entries = self.scoped_inventory(root)
+        if not duplicate:
+            entries[1]["path"] = "scripts/shared.py"
+            (root / "_shared/scripts/shared.py").write_text("pass", encoding="utf-8")
         doc = json.loads(SEED.read_text(encoding="utf-8"))
         doc[1]["content"]["aisp_contract"]["resources"] = [dict(entries[0], mode=local_mode), dict(entries[1], mode=shared_mode)]
         doc[1]["content"]["functions"]["end_node"]["step1"] = step
@@ -271,15 +419,16 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
         for mode, step in (("read_only", "sys.run('python scripts/tool.py')"),
                            ("execute_only", "sys.io.read('scripts/tool.py')")):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
-                skill = self.write_scoped_skill(Path(tmp), mode, mode, step)
+                skill = self.write_scoped_skill(Path(tmp), mode, mode, step, duplicate=True)
                 report = validator.validate_skill(skill, strict_readme=True)
                 self.assertFalse(report["conformant"])
-                self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"}, {"AISP_E_SE3_MODE_GATE"})
+                self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"},
+                                 {"AISP_E_M5_DUPLICATE_PATH", "AISP_E_SE3_MODE_GATE"})
                 self.assertNotIn("AISP_W_M5_AMBIGUOUS_USE", {r["code"] for r in report["results"]})
 
     def test_warning_exit_policy_is_distinct_from_scope_and_tools_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
-            skill = self.write_scoped_skill(Path(tmp), "execute_only", "read_only", "sys.io.read('scripts/tool.py')")
+            skill = self.write_scoped_skill(Path(tmp), "execute_only", "read_only", "sys.io.read('undeclared.txt')")
             for flags, expected_exit in (([], 0), (["--warnings-fail"], 1), (["--strict-tools"], 0),
                                          (["--strict-readme"], 0), (["--strict-tools", "--warnings-fail"], 1)):
                 with self.subTest(flags=flags):
@@ -292,7 +441,7 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                     self.assertEqual(report["fail_count"], 0)
                     self.assertEqual(report["warning_count"], 1)
                     warnings = [r for r in report["results"] if r["severity"] == "WARN"]
-                    self.assertEqual([r["code"] for r in warnings], ["AISP_W_M5_AMBIGUOUS_USE"])
+                    self.assertEqual([r["code"] for r in warnings], ["AISP_W_M5_UNDECLARED_USE"])
                     self.assertNotIn("_declared_modes", output.getvalue())
 
     def test_warning_help_describes_exit_policy_not_severity_rewriting(self):
@@ -320,12 +469,38 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                         rows[1]["mode"] = "execute_only"
                     report = validator.Reporter()
                     resources = validator._check_resources({"resources": rows}, {}, skill, root, report, skill / "aisp.aisop.json")
-                    self.assertEqual(len(resources["scripts/tool.py"]["_resolved_paths"]), 2)
-                    validator._check_resource_usage(resources, {"node": {"step1": "sys.io.read('scripts/tool.py')"}}, report, skill / "aisp.aisop.json")
-                    self.assertEqual(sum(r.code == "AISP_W_M5_MISSING_RESOURCE" for r in report.results), len(absent))
-                    self.assertEqual({r.code for r in report.results if r.severity == "FAIL"},
-                                     {"AISP_E_SE3_MODE_GATE"} if all_denied else set())
-                    self.assertEqual(any(r.code == "AISP_W_M5_AMBIGUOUS_USE" for r in report.results), not all_denied)
+                    self.assertEqual(resources["scripts/tool.py"]["mode"], "execute_only")
+                    self.assertEqual(sum(r.code == "AISP_E_M5_MISSING_RESOURCE" for r in report.results), len(absent))
+                    self.assertTrue(all(r.severity == "FAIL" for r in report.results))
+                    expected = {"AISP_E_M5_DUPLICATE_PATH"}
+                    if absent:
+                        expected.add("AISP_E_M5_MISSING_RESOURCE")
+                    if not all_denied:
+                        expected.add("AISP_E_SE3_MODE_GATE")
+                    self.assertEqual({r.code for r in report.results}, expected)
+                    use = validator.Reporter()
+                    validator._check_resource_usage(resources, {"node": {"step1": "sys.io.read('scripts/tool.py')"}}, use, skill / "aisp.aisop.json")
+                    self.assertEqual([r.code for r in use.results], ["AISP_E_SE3_MODE_GATE"])
+
+    def test_missing_single_resource_fails_regardless_of_scope_or_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skill, entries = self.scoped_inventory(root)
+            for row, mode in itertools.product(entries[:2], ("read_only", "execute_only", "read_and_execute")):
+                with self.subTest(scope=row.get("scope", "skill"), mode=mode):
+                    contract = {"resources": [dict(row, path="scripts/absent.py", mode=mode)]}
+                    report = validator.Reporter()
+                    resources = validator._check_resources(contract, {}, skill, root, report, skill / "aisp.aisop.json")
+                    self.assertEqual([(r.code, r.severity) for r in report.results],
+                                     [("AISP_E_M5_MISSING_RESOURCE", "FAIL")])
+                    self.assertEqual(resources["scripts/absent.py"]["mode"], mode)
+                    use = validator.Reporter()
+                    validator._check_resource_usage(resources, {"node": {
+                        "step1": "sys.io.read('scripts/absent.py')",
+                        "step2": "sys.run('python scripts/absent.py')",
+                    }}, use, skill / "aisp.aisop.json")
+                    self.assertEqual([r.code for r in use.results],
+                                     [] if mode == "read_and_execute" else ["AISP_E_SE3_MODE_GATE"])
 
     def test_user_extension_fields_cannot_replace_internal_candidate_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -337,11 +512,115 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
             before = json.dumps(contract, sort_keys=True)
             report = validator.Reporter()
             resources = validator._check_resources(contract, {}, skill, root, report, skill / "aisp.aisop.json")
-            validator._check_resource_usage(resources, {"node": {"step1": "sys.run('python scripts/tool.py')"}}, report, skill / "aisp.aisop.json")
-            self.assertEqual([r.code for r in report.results], ["AISP_E_SE3_MODE_GATE"])
+            self.assertEqual([r.code for r in report.results], ["AISP_E_M5_DUPLICATE_PATH"])
+            self.assertEqual(resources["scripts/tool.py"]["_resolved"], (skill / "scripts/tool.py").resolve())
+            use = validator.Reporter()
+            validator._check_resource_usage(resources, {"node": {"step1": "sys.run('python scripts/tool.py')"}}, use, skill / "aisp.aisop.json")
+            self.assertEqual([r.code for r in use.results], ["AISP_E_SE3_MODE_GATE"])
             self.assertEqual(json.dumps(contract, sort_keys=True), before)
 
-    def test_scoped_aliases_of_one_resolved_file_do_not_create_false_ambiguity(self):
+    def test_user_extension_paths_do_not_change_the_file_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skill, entries = self.scoped_inventory(root)
+            extra = skill / "scripts/extra.py"
+            extra.write_text("pass", encoding="utf-8")
+            row = dict(entries[0], _resolved_paths=[str(extra)], _resolved=str(extra))
+            report = validator.Reporter()
+            resources = validator._check_resources({"resources": [row]}, {}, skill, root, report, skill / "aisp.aisop.json")
+            validator._check_undeclared_files(resources, skill, report)
+            self.assertEqual([r.code for r in report.results], ["AISP_W_M5_UNDECLARED_FILE"])
+            self.assertIn("extra.py", report.results[0].message)
+
+    def assert_undeclared_files(self, skill, expected):
+        report = validator.Reporter()
+        validator._check_undeclared_files({}, skill, report)
+        self.assertCountEqual(
+            [(r.code, r.severity, Path(r.path).relative_to(skill).as_posix()) for r in report.results],
+            [("AISP_W_M5_UNDECLARED_FILE", "WARN", name) for name in expected],
+        )
+
+    def test_history_exclusion_preserves_ordinary_resource_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp)
+            ordinary = ["data/unlisted.json", ".version_history_notes/current.json", ".evolution_snapshot.bak/extra.json"]
+            for name in [*ordinary, ".version_history/old.json", ".evolution_snapshot/old.json"]:
+                path = skill / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("{}", encoding="utf-8")
+            self.assert_undeclared_files(skill, ordinary)
+
+    def test_root_history_names_on_regular_files_still_warn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp)
+            files = [".version_history", ".evolution_snapshot"]
+            for name in files:
+                (skill / name).write_bytes(b"ordinary data")
+            self.assert_undeclared_files(skill, files)
+
+    def test_history_directory_links_warn_without_scanning_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "simple_aisp"
+            skill.mkdir()
+            target = Path(tmp) / "outside"
+            target.mkdir()
+            (target / "outside.json").write_bytes(b"{}")
+            names = [".version_history", ".evolution_snapshot"]
+            for name in names:
+                link = skill / name
+                if os.name == "nt":
+                    # Windows junctions need no symbolic-link privilege.
+                    import _winapi
+                    _winapi.CreateJunction(str(target), str(link))
+                else:
+                    link.symlink_to(target, target_is_directory=True)
+            self.assert_undeclared_files(skill, names)
+
+    def test_nested_history_directories_remain_in_resource_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp)
+            files = ["data/.version_history/table.json", "data/old/.evolution_snapshot/config.txt"]
+            for name in files:
+                path = skill / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"{}")
+            self.assert_undeclared_files(skill, files)
+
+    def test_local_history_versions_do_not_add_resource_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / SEED.parent.name
+            shutil.copytree(SEED.parent, skill)
+            for history, version in itertools.product((".version_history", ".evolution_snapshot"), ("1.0.0", "1.1.0")):
+                path = skill / history / version / "data/table.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"version": version}), encoding="utf-8")
+            report = validator.validate_skill(skill, strict_readme=True)
+            self.assertTrue(report["conformant"], report)
+            self.assertEqual(report["warning_count"], 0, report)
+
+    def test_local_history_still_blocks_generated_candidate_release(self):
+        creator = ROOT / "examples/aisp/aisp_creator_evolution_aisp"
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp).resolve() / SEED.parent.name
+            shutil.copytree(SEED.parent, skill)
+            histories = (".version_history", ".evolution_snapshot")
+            for history in histories:
+                (skill / history).mkdir()
+                (skill / history / "old.json").write_bytes(b"{}")
+            proc = subprocess.run(
+                [sys.executable, "-B", str(creator / "scripts/check_generated_candidate.py"), str(skill),
+                 "--workspace", str(skill.parent), "--creator-root", str(creator)],
+                capture_output=True,
+            )
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            result = json.loads(proc.stdout)
+            self.assertFalse(result["pass"])
+            failures = [r for r in result["results"] if r["severity"] == "FAIL"]
+            self.assertEqual([r["code"] for r in failures], ["AISP_E_CANDIDATE_CACHE_RESIDUE"])
+            for history in histories:
+                self.assertIn(history, failures[0]["message"])
+
+    def test_duplicate_path_fails_even_when_scopes_resolve_to_one_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             skill, entries = self.scoped_inventory(root)
@@ -358,8 +637,24 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                 validator._check_resource_usage(resources, {"node": {
                     "step1": "sys.io.read('scripts/tool.py')", "step2": "sys.run('python scripts/tool.py')",
                 }}, report, skill / "aisp.aisop.json")
-            self.assertEqual(len(resources["scripts/tool.py"]["_resolved_paths"]), 1)
-            self.assertEqual(report.results, [])
+            self.assertEqual(resources["scripts/tool.py"]["_resolved"], (skill / "scripts/tool.py").resolve())
+            self.assertEqual([r.code for r in report.results], ["AISP_E_M5_DUPLICATE_PATH"])
+
+    def test_physical_aliases_with_distinct_names_must_agree_on_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skill, entries = self.scoped_inventory(root)
+            alias = root / "_shared/scripts/alias.py"
+            os.link(skill / "scripts/tool.py", alias)
+            for mode, reverse in itertools.product(("execute_only", "read_only", "read_and_execute"), (False, True)):
+                with self.subTest(mode=mode, reverse=reverse):
+                    rows = [entries[0], dict(entries[1], path="scripts/alias.py", mode=mode)]
+                    if reverse:
+                        rows.reverse()
+                    report = validator.Reporter()
+                    validator._check_resources({"resources": rows}, {}, skill, root, report, skill / "aisp.aisop.json")
+                    self.assertEqual([(r.code, r.severity) for r in report.results],
+                                     [] if mode == "execute_only" else [("AISP_E_SE3_MODE_GATE", "FAIL")])
 
     def test_repeated_consistent_aliases_do_not_change_one_use_severity_or_count(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -373,16 +668,19 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
                     with self.subTest(all_denied=all_denied, count=count):
                         report = validator.Reporter()
                         resources = validator._check_resources({"resources": rows * count}, {}, skill, root, report, skill / "aisp.aisop.json")
-                        validator._check_resource_usage(resources, {"node": {"step1": "sys.io.read('scripts/tool.py')"}}, report, skill / "aisp.aisop.json")
-                        self.assertEqual([r.code for r in report.results],
-                                         ["AISP_E_SE3_MODE_GATE" if all_denied else "AISP_W_M5_AMBIGUOUS_USE"])
+                        self.assertEqual(sum(r.code == "AISP_E_M5_DUPLICATE_PATH" for r in report.results),
+                                         len(rows) * count - 1)
+                        self.assertTrue(all(r.severity == "FAIL" for r in report.results))
+                        use = validator.Reporter()
+                        validator._check_resource_usage(resources, {"node": {"step1": "sys.io.read('scripts/tool.py')"}}, use, skill / "aisp.aisop.json")
+                        self.assertEqual([(r.code, r.severity) for r in use.results], [("AISP_E_SE3_MODE_GATE", "FAIL")])
 
     def test_multi_target_exit_code_keeps_failures_and_warnings_in_any_position(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             targets = {
                 "clean": self.write_scoped_skill(root / "clean", "read_only", "read_only", "Return complete."),
-                "warning": self.write_scoped_skill(root / "warning", "execute_only", "read_only", "sys.io.read('scripts/tool.py')"),
+                "warning": self.write_scoped_skill(root / "warning", "execute_only", "read_only", "sys.io.read('undeclared.txt')"),
                 "failure": self.write_scoped_skill(root / "failure", "read_only", "read_only", "sys.run('python scripts/tool.py')"),
                 "missing": root / "missing",
             }
@@ -408,7 +706,7 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
             root = Path(tmp)
             cases = [
                 ("clean", "read_only", "read_only", "Return complete.", ["--warnings-fail"], 0, True),
-                ("warning", "execute_only", "read_only", "sys.io.read('scripts/tool.py')", ["--warnings-fail"], 1, True),
+                ("warning", "execute_only", "read_only", "sys.io.read('undeclared.txt')", ["--warnings-fail"], 1, True),
                 ("failure", "read_only", "read_only", "sys.run('python scripts/tool.py')", [], 1, False),
             ]
             for name, local_mode, shared_mode, step, flags, expected_exit, conformant in cases:
@@ -429,26 +727,32 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
             report = validator.Reporter()
             resources = validator._check_resources(contract, {}, skill, root, report, skill / "aisp.aisop.json")
             self.assertEqual(json.dumps(contract, sort_keys=True), before)
-            self.assertEqual(resources["scripts/tool.py"]["_declared_modes"], {"execute_only", "read_only"})
-            validator._check_resource_usage(resources, {"node": {"step1": "sys.io.read('scripts/tool.py')"}}, report, skill / "aisp.aisop.json")
-            self.assertEqual([r.code for r in report.results], ["AISP_W_M5_AMBIGUOUS_USE"])
+            self.assertNotIn("_declared_modes", resources["scripts/tool.py"])
+            self.assertEqual(resources["scripts/tool.py"]["mode"], "execute_only")
+            self.assertEqual({r.code for r in report.results}, {"AISP_E_M5_DUPLICATE_PATH", "AISP_E_SE3_MODE_GATE"})
+            use = validator.Reporter()
+            validator._check_resource_usage(resources, {"node": {"step1": "sys.io.read('scripts/tool.py')"}}, use, skill / "aisp.aisop.json")
+            self.assertEqual([r.code for r in use.results], ["AISP_E_SE3_MODE_GATE"])
+            self.assertEqual(json.dumps(contract, sort_keys=True), before)
 
-    def test_core_conflict_and_ambiguity_reports_do_not_depend_on_projection_drift(self):
+    def test_core_conflict_and_duplicate_reports_do_not_depend_on_projection_drift(self):
         for conflict in (False, True):
             with self.subTest(conflict=conflict), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 skill, entries = self.scoped_inventory(root)
                 doc = json.loads(SEED.read_text(encoding="utf-8"))
-                doc[1]["content"]["aisp_contract"]["resources"] = entries if conflict else entries[:2]
+                doc[1]["content"]["aisp_contract"]["resources"] = entries if conflict else [dict(row, mode="read_only") for row in entries[:2]]
                 doc[1]["content"]["functions"]["end_node"]["step1"] = "sys.io.read('scripts/tool.py')"
                 (skill / "aisp.aisop.json").write_text(json.dumps(doc), encoding="utf-8")
                 (skill / "SKILL.md").write_text(render_skill_md(skill, executor_version_requirement=">=1.0.1"), encoding="utf-8")
                 (skill / "README.md").write_text(render_readme(skill), encoding="utf-8")
                 report = validator.validate_skill(skill, strict_readme=True)
-                self.assertEqual(report["conformant"], not conflict)
-                self.assertIn("AISP_W_M5_AMBIGUOUS_USE", {r["code"] for r in report["results"]})
-                self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"},
-                                 {"AISP_E_SE3_MODE_GATE"} if conflict else set())
+                self.assertFalse(report["conformant"])
+                self.assertEqual(report["warning_count"], 0)
+                expected = {"AISP_E_M5_DUPLICATE_PATH"}
+                if conflict:
+                    expected.add("AISP_E_SE3_MODE_GATE")
+                self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"}, expected)
 
     def test_core_rejects_alias_mode_conflict_with_other_projections_current(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -466,7 +770,8 @@ class ResourceUsageAndExampleInputTests(unittest.TestCase):
             (skill / "README.md").write_text(render_readme(skill), encoding="utf-8")
             report = validator.validate_skill(skill, strict_readme=True)
             self.assertFalse(report["conformant"])
-            self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"}, {"AISP_E_SE3_MODE_GATE"})
+            self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"},
+                                 {"AISP_E_M5_DUPLICATE_PATH", "AISP_E_SE3_MODE_GATE"})
 
     def test_core_validator_wires_background_literal_mode_checks(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -4,6 +4,8 @@
 
 Accepted
 
+> **Scope.** [ADR-007](adr-007-v1-conformance-and-migration.md) amends how this decision distinguishes a binding reference from runtime enforcement. In particular, a main-graph binding provides guidance only.
+
 ## Context
 
 Agent Skills (`SKILL.md`) express their rules as prose: "always confirm before deleting," "never give financial advice." Prose rules are policy-as-prompt — the model is asked to follow them, but nothing stops it if it does not. In a probabilistic system, a prose rule is a hope, not a guarantee.
@@ -14,32 +16,25 @@ The relevant background: AISOP already provides a deterministic `sys.*` family (
 
 ## Decision
 
-**Each `non_negotiable` rule binds a natural-language declaration (`rule`) to an enforcement mechanism (`enforced_by`). Hard guarantees require actual runtime enforcement of the named `sys.*`, topology or restricted-tool mechanism; a declaration or static prefix match alone is not proof.**
+Each `non_negotiable` entry names a rule and an `enforced_by` reference. M4 checks the reference. Evidence from the executor is needed to establish what the run actually enforced.
 
-The `enforced_by` grammar (each form MUST point to a mechanism that actually exists in the skill):
+1. A step binding such as `interpret.step1:sys.assert` must name a reachable numeric step containing the complete matching `sys.assert` or `sys.io.confirm` call. A bound assertion needs a quoted AISOP expression with a variable. Incomplete graph analysis leaves reachability unverified.
+2. A binding to `aisop.main` guides the model. For this binding M4 checks only that the graph exists. Even a graph with no confirmation can satisfy this check. R1 still prohibits skipping required nodes or bypassing confirmations.
+3. A `tools` binding needs a restricted list covering the calls used. Under R6 an advisory list offers no hard guarantee. Check actual permission enforcement and the provenance of any supporting evidence.
 
-1. `<node>.stepN:<mechanism>` — a `sys.*` at a specific numeric execution step (most precise, recommended), e.g. `interpret.step1:sys.assert`. Verified: the node and numeric step exist and that step begins with the mechanism. Metadata keys such as `step_note` do not count.
-2. `aisop.main` — enforced by graph topology (a required node/branch). Verified: the required node/branch exists.
-3. `tools` — enforced by the `tools` allow-list. **Hard only when the runtime truly enforces tool permissions**; otherwise declarative only and MUST NOT be counted as a hard guarantee. Runtime declarations are attestations; strict gates need event-backed trace evidence or provenance-bearing tool capability evidence.
-
-The distinction is explicit: the NL `rule` is **policy-as-prompt** (soft; the model reads it); `enforced_by → sys.*` is **policy-as-code** (hard; the runtime enforces it regardless of whether the model "remembers"). A declarative rule field is named `non_negotiable`, *not* `assert` — because `assert` is already `sys.assert`, a deterministic hard check, which would be the opposite semantics.
-
-M4 verifies the binding reference's existence and mechanism prefix, not the rule's full semantics, expression support or physical execution. Unsupported or unverified assertions cannot be counted as verified hard checks; event/provenance fields also require external trust assessment.
+Bind a rule that protects the user to the specific step that checks the relevant condition. R2 requires the executor to perform each bound assertion or confirmation when reached and follow AISOP error routing on failure. A model's claim of success cannot substitute for this check.
 
 ## Consequences
 
 ### What becomes easier
 
-- **Real guarantees**: a red line backed by `sys.assert` / `sys.io.confirm` is enforced by the runtime, not by model goodwill.
-- **Machine verification**: a validator (core M4) can mechanically check that every `enforced_by` points to an existing node, numeric execution step, and mechanism — catching phantom guarantees.
-- **Honest soft/hard split**: rules that cannot (yet) be made hard remain visible as policy-as-prompt, without being misrepresented as guarantees.
-- **Auditability**: a registry or generator can report how many red lines are hard-bound versus soft.
+- M4 can identify missing steps, mismatched operations and demonstrably unreachable checks before a run.
+- Reviewers can distinguish guidance, checkable references and verified runtime behavior.
 
 ### What becomes harder
 
-- **Authoring effort**: writing a red line now means also wiring a real `sys.*` step, not just stating a sentence.
-- **`tools` caveat**: `enforced_by: tools` is only as hard as the runtime's permission enforcement; on a runtime that does not enforce tool permissions, it is merely declarative — a subtlety implementers must respect.
-- **No prose shortcuts**: a rule with no enforcement mechanism cannot claim to be `non_negotiable`; it is just guidance in `functions`.
+- Authors must ensure the condition actually protects the user on every relevant path. Review the operation, the value it checks and the action it controls.
+- Reviewers need evidence of actual execution and tool restrictions. Unsupported assertions and self-reported tool settings leave the corresponding guarantees unverified.
 
 ### Relationship to other ADRs
 

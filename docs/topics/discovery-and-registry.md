@@ -3,15 +3,15 @@
 > AISP Protocol — Conceptual Guide
 > Classification: Infrastructure
 
-AISP skills do not exist in isolation. They are discovered on a file system, indexed for routing, and — when published — recorded in a registry with verifiable provenance. This document explains the three discovery paths, the truth model behind them, progressive disclosure, the discovery-script contract, and how a registry provides provenance (AISP is registry-agnostic).
+An AISP skill can stand alone or belong to a collection. This guide explains how to discover skills in a collection, build an index for routing and record provenance when publishing to a registry.
 
 ---
 
 ## Introduction
 
-Discovery in AISP is **runtime-independent**: any agent with `bash` + `python` can run the discovery script, and any agent that reads JSON (no `python`) can read the index. There is no dependency on a dedicated AISP runtime to *find* skills.
+A host can discover skills by reading JSON without an executor or Python. A trusted copy of the reference Python script can scan the folders and check or refresh the index.
 
-Paths in this document use `aisp/...` for a distributed AISP package. The repository examples live under `examples/aisp/...`.
+Paths in this document use `aisp/<id>/` for a skill registered in a collection. The full `<id>` includes `_aisp`. The repository examples live under `examples/aisp/...`.
 
 ---
 
@@ -19,9 +19,9 @@ Paths in this document use `aisp/...` for a distributed AISP package. The reposi
 
 | Path | How | Properties |
 |------|-----|------------|
-| **Read the index (default)** | Read `aisp/aisp_list.json` | Fast, safe (no execution), language-agnostic; may be stale |
-| **Run the script (refresh)** | `python -B aisp/aisp_list.py [--json]` | Fresh; `--json` regenerates the index; needs `python` + execute permission and avoids `__pycache__/` residue |
-| **Direct glob (fallback)** | Read each `aisp/*_aisp/aisp.aisop.json`'s `aisp_contract` | The script's internal logic, done by hand |
+| **Read the index (default)** | Read `aisp/aisp_list.json` as data | Runs no code. An index can still be stale or misleading. |
+| **Scan with a trusted script** | `python -B aisp/aisp_list.py` | Lists visible skills. Add `--check` to verify the cache or `--json` to rewrite it. |
+| **Direct glob (fallback)** | Inspect `aisp/*_aisp/aisp.aisop.json` | Read `system.content` for identity and `user.content.aisp_contract` for selection conditions. |
 
 ---
 
@@ -29,13 +29,13 @@ Paths in this document use `aisp/...` for a distributed AISP package. The reposi
 
 > The skill folder is the single source of truth. `aisp_list.py` is the generator. `aisp_list.json` is the cache.
 
-The three do not compete. When the index and the folders disagree, the **folder wins**; re-running `python -B aisp/aisp_list.py --json` regenerates the index to match. The convention: read the JSON first; if it is missing, suspected stale, or you need the latest, run the script.
+If the cache disagrees with a folder, inspect the original program. In an untrusted collection, establish trust in the script before executing it, including for a read-only check.
 
-For this repository's examples, use `python -B examples/aisp/aisp_list.py --json` from the repository root.
+From this repository's root, run `python -B examples/aisp/aisp_list.py --check` to detect a missing or stale cache. An authorized maintainer can regenerate it with `python -B examples/aisp/aisp_list.py --json` and then repeat the check. Run the two commands separately.
 
 ```mermaid
 graph LR
-    F[skill folders &lt;id&gt;_aisp/] -- generator --> P[aisp_list.py]
+    F[skill folders &lt;id&gt;/] -- generator --> P[aisp_list.py]
     P -- --json --> J[aisp_list.json cache]
     J -. may be stale .-> F
 ```
@@ -44,11 +44,10 @@ graph LR
 
 ## Progressive Disclosure
 
-Triggering relies entirely on the contract's `invocation` + `discovery` (replacing the `SKILL.md` description mechanism). Disclosure proceeds in three levels:
+Agent Skills hosts can find candidates from the generated `SKILL.md` description. It includes at most two entries from each condition list and may be truncated. Other hosts can use the index or scan. Read the complete `invocation` conditions in the program before deciding to run a candidate.
 
 ```text
-L1  metadata     →  aisp_list.json (or script output): each skill's
-                    summary / invocation / discovery — lightweight routing.
+L1  metadata     →  use the description, index or scan to find candidates.
 L2  instructions →  on a hit, load the full aisp/<id>/aisp.aisop.json
                     (contract + aisop.main + functions).
 L3  resources    →  nodes load via sys.io.read / sys.run on demand
@@ -61,9 +60,13 @@ L3  resources    →  nodes load via sys.io.read / sys.run on demand
 
 ## The `aisp_list.py` Contract
 
-The reference script is zero-dependency (stdlib only). It globs `*_aisp/aisp.aisop.json`, reads each skill's `data[1].content.aisp_contract`, filters by the `aisp.skill.` profile prefix, prints a human/AI-readable list, and with `--json` writes `aisp_list.json`.
+The standard-library script scans `*_aisp/aisp.aisop.json` and checks the AISP identity, exact `aisp.skill.v1` profile and discovery fields. Invalid input prevents publication of a partial index. `--check` is read-only and fails on stale or missing output. Use the package validator separately to check conformance.
 
-Extracted per skill: `id`, `name`, `summary`, `path`, `category`, `tags`, `when_to_use`, `risk_level`.
+Each row contains `id`, `name`, `summary`, `path`, `category`, `tags`, `mode`, `when_to_use`, `when_not_to_use`, `risk_level`.
+
+The console displays the id, summary and path of visible skills only. The `--json` file retains `internal_only` rows for the author's internal index. Filter those rows before exposing a list externally. Do not publish the raw cache if it includes private entries.
+
+An omitted `invocation.mode` means `auto_or_manual`. `auto_preferred` requests priority among matches. `manual_only` requires an explicit request by name. An `internal_only` skill additionally requires a verified internal context and cannot be discovered automatically. Check both full condition arrays even when the user names a skill. Exclusions take priority. Ask if the match is uncertain.
 
 ### Script Safety
 
@@ -83,12 +86,12 @@ For untrusted directories, a consumer SHOULD prefer **reading** `aisp_list.json`
 
 ## Registry & Provenance
 
-When a skill is published, distribution and provenance are handled by **a registry** of the author's choice. AISP is registry-agnostic — it does not build or require a specific registry; the skill folder is the unit, and any conforming registry records provenance over it.
+AISP requires no particular registry. Before distributing a skill separately, [copy shared dependencies into the package](resources.md#_shared-scope) and exclude private history from the distribution copy. If using a registry, record where the package came from and which bytes were verified.
 
 | Concern | Mechanism |
 |---------|-----------|
-| Unit of distribution | The skill folder (`aisp/<id>_aisp/`) — zippable / hashable |
-| Provenance | `source` / `commit` / `contract_sha256` / `resources_sha256` recorded by the registry |
+| Unit of distribution | The skill folder (`<id>/`), which can be archived and hashed |
+| Provenance | Record `source` and `commit` alongside `program_sha256`, `contract_sha256`, `resources_sha256` and `package_sha256` for manifest 1.1. |
 | Index fields | `discovery` + `invocation` + `risk_level` + provenance |
 | Trust / scoring / scanning | **Generated by the registry — never trusting self-declarations** |
 
@@ -99,6 +102,8 @@ The repository includes a zero-dependency provenance helper:
 ```bash
 python -B tools/aisp_hash.py --json examples/aisp/yijing_aisp
 ```
+
+Manifest 1.1 binds the complete two-message business program and declared resources. The package digest excludes the manifest's top-level `source` and `commit` fields. Verify those separately. Review and hash the actual `SKILL.md` as well, since its launch commands and version requirement are outside the ordinary program and resource digests. See [Registry and runtime artifacts](../reference/registry-runtime-artifacts.md).
 
 The repository also includes a deterministic README projection helper:
 

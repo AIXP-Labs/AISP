@@ -1,6 +1,6 @@
 # Generated Skill README
 
-> Reference for per-skill `README.md` files generated from `aisp.aisop.json`.
+> Reference for per-skill `README.md` files generated from `aisp.aisop.json` and the declared resource files.
 
 Every `*_aisp/` skill SHOULD include a generated `README.md` for independent package bootstrap. In strict/release profiles, a missing, manual, drifted, bad-source, or unsupported-generator README is a failure under EC8.
 
@@ -33,13 +33,15 @@ The executable source of truth remains `aisp.aisop.json`. The contract source of
 
 ## Generate And Check
 
+Run these commands from the repository root after finalizing the declared files. For example, Creator declares `README_CN.md` as `readme_cn`. Editing only that file changes `resources_sha256` in its generated English README even when the program and contract remain unchanged. Use the path of the skill you edited in place of the example path.
+
 ```bash
 python -B tools/aisp_readme.py examples/aisp/yijing_aisp --write
 python -B tools/aisp_readme.py examples --check-all
 python -B tools/aisp_validate.py --strict-readme examples/aisp
 ```
 
-The required same-folder `SKILL.md` compatibility interface is generated separately (M7). Its fixed bootstrap delegates to a conforming executor, SoulRun by default; the business source remains `aisp.aisop.json`:
+The required same-folder `SKILL.md` compatibility interface is generated separately (M7). The bundled interfaces use `soulrun>=1.0.4`. Verify the policy in `SKILL.md` separately from README hashes. The business source remains `aisp.aisop.json`.
 
 ```bash
 python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
@@ -47,7 +49,7 @@ python -B tools/aisp_skill_md.py examples --check-all
 python -B tools/aisp_validate_agent_skill_bridge.py examples/aisp --strict-readme
 ```
 
-`--write` emits UTF-8 without BOM and LF line endings. `--check` normalizes UTF-8 BOM, CRLF, and CR before comparing, so Windows checkout line endings do not create false drift.
+`--write` emits UTF-8 without BOM and LF line endings. Before comparing, `--check` ignores a leading UTF-8 BOM, converts CRLF and CR to LF and normalizes trailing newlines to a single LF.
 
 Both generators share strict business-JSON loading and reject symbolic-link
 output files. Writes replace each file atomically, so existing hardlinks are
@@ -59,7 +61,7 @@ directory replacement.
 A passing `--check` means only:
 
 ```text
-The local README matches the deterministic projection from the current aisp.aisop.json.
+The local README matches the projection of the current aisp.aisop.json and declared resource bytes.
 ```
 
 It does not mean:
@@ -99,14 +101,16 @@ Validation behavior:
 Generated READMEs include:
 
 - `contract_sha256`;
-- `program_sha256` (the complete two-message program);
+- `program_sha256` (the canonical JSON of the complete two-message program);
 - `resources_sha256`.
 
 They intentionally do not embed `package_sha256`: publication-time manifests are external artifacts. The current manifest covers the program and declared resources, not every archive byte. Declaring the generated README as its own hashed resource would create a self-reference; keep generated projections outside their own hash inputs. Hashes must not depend on host-local paths.
 
-Hashes prove local integrity only. They do not prove trust, safety, endorsement, registry approval, or runtime conformance. A malicious package can still generate consistent hashes for malicious content.
+These hashes let readers compare local inputs within the limits below. They do not prove trust, safety, endorsement, registry approval, or runtime conformance. A malicious package can still generate consistent hashes for malicious content.
 
-Manifest 1.1 adds full-program binding; legacy 1.0 does not bind business-function-only edits. Neither version automatically binds all generated SKILL.md bytes or its five launch strings plus the frozen version policy. Review/pin the actual interface separately; do not treat a matching package hash as approval of its commands.
+The [1.1 manifest](registry-runtime-artifacts.md#registry-manifest) includes `program_sha256` in the package hash. Version 1.0 misses edits confined to business functions. Neither version automatically covers all generated `SKILL.md` bytes, including the five launch strings and frozen version policy. Review the interface separately.
+
+Canonical hashing sorts JSON object keys. JSON Flow starts at the first declared node, so reordering nodes can change the entry while leaving `program_sha256` and `package_sha256` unchanged. Check the intended entry in the source. When archiving a release, also record the SHA-256 of the original `aisp.aisop.json` bytes separately from the manifest.
 
 ---
 
@@ -136,7 +140,7 @@ The README must not override:
 - `aisp_contract.resources`;
 - `aisp_contract.non_negotiable`.
 
-If the README and `aisp.aisop.json` disagree, review the intended business program and regenerate the projection. The program is the content source of truth, not proof that the package is trustworthy; external provenance or a human trust decision is still required.
+If the README differs, check both the program and the declared files. Confirm each change was intended, update any affected resource digest in the contract, then regenerate the README. Verify package trust separately.
 
 ---
 

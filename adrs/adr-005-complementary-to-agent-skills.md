@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted direction; the current V1.0.0 tightening remains an internal protocol candidate. The local native Creator's M7 migration is present; applicable host/distribution evidence and publication authorization remain separate release requirements.
+Accepted
+
+The bundled Creator implements the M7 interface. Each host and distribution channel still needs its own evidence. Publication requires a separate decision.
 
 ## Context
 
@@ -29,7 +31,7 @@ The earlier core-optional discovery projection is replaced by mandatory M7 and a
 - Five launch strings and one frozen version policy remain configurable inside the existing interface. One version condition determines direct execution or a consented, rechecked installation; no registry, extra config or template framework is introduced.
 - A successful static check does not establish runtime behavior, supported host operation or completed execution.
 - The default scope supports one active session, including waiting gates; concurrent conversations require host isolation or separate project/runtime directories.
-- Distributed creator copies must be checked against the intended interface revision before publication; this repository does not certify external copies. The protocol candidate cannot be published on the basis of static tool success alone.
+- Distributed creator copies must be checked against the intended interface revision before publication; this repository does not certify external copies. Static checks alone cannot establish host support.
 
 ## Related Decisions
 

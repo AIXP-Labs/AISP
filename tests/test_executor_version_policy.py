@@ -468,6 +468,34 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
         self.assertEqual(result, 0, output)
         return tool._executor_input(self.skill)[0]
 
+    def third_party_entry(self, case_id="adapter_explicit"):
+        cases = json.loads((ROOT / "tests/conformance/cases.json").read_bytes())
+        case = next(c for c in cases["cases"] if c["id"] == case_id)
+        for name, digest in case["files"].items():
+            (self.skill / Path(name).name).write_bytes(cases["texts"][digest].encode("utf-8"))
+        return self.skill / "SKILL.md"
+
+    def test_other_executor_implicit_floor_is_a_policy_error(self):
+        path = self.third_party_entry("adapter_policy")
+        data = path.read_bytes()
+        with patch.object(tool, "_latest_soulrun_requirement", side_effect=AssertionError("unexpected lookup")):
+            for option in ("--check", "--write"):
+                result, output = self.run_tool(option)
+                self.assertEqual(result, 1)
+                self.assertIn("AISP_E_M7_SKILL_MD_VERSION", output)
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_other_executor_check_and_refresh_keep_warning_code(self):
+        path = self.third_party_entry()
+        before = path.read_bytes()
+        with patch.object(tool, "_latest_soulrun_requirement", side_effect=AssertionError("unexpected lookup")):
+            for args in (("--check",), ("--write",), ("--write", "--refresh-executor-version")):
+                with self.subTest(args=args):
+                    result, output = self.run_tool(*args)
+                    self.assertEqual(result, 0, output)
+                    self.assertIn("AISP_W_M7_SKILL_MD_EXECUTOR", output)
+                    self.assertEqual(path.read_bytes(), before)
+
     def test_default_is_resolved_once_and_frozen_without_runtime_lookup(self):
         with patch.object(tool, "_latest_soulrun_requirement", return_value=">=1.0.10") as resolver:
             self.assertEqual(self.run_tool("--write")[0], 0)
@@ -505,34 +533,105 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
         with patch.object(tool, "_latest_soulrun_requirement", side_effect=AssertionError("argument wins")):
             self.assertEqual(self.run_tool("--write", "--refresh-executor-version", "--executor-version-requirement", "==1.0.0")[0], 0)
 
-    def test_mismatched_managed_install_is_updated_with_explicit_or_refreshed_policy(self):
-        for previous, requirement, install in (
-            ("==1.0.0", "==1.0.0", 'python -m pip install --upgrade "soulrun>=1.0.1"'),
-            (">=1.0.1", ">=1.0.0", 'python -m pip install "soulrun==0.9.0"'),
-        ):
-            with self.subTest(requirement=requirement):
-                values = {**tool.EXECUTOR_DEFAULTS, "executor_install": install,
-                          tool.VERSION_POLICY_KEY: {"requirement": previous, "source": "explicit"}}
-                (self.skill / "SKILL.md").write_text(tool._render_interface(self.skill, values), encoding="utf-8")
-                with patch.object(tool, "_latest_soulrun_requirement", side_effect=AssertionError("explicit wins")):
-                    selected = self.write(requirement)
-                self.assertEqual(selected["executor_install"], tool._soulrun_install(requirement))
-        values[tool.VERSION_POLICY_KEY] = {"requirement": ">=1.0.1", "source": "latest_stable"}
-        selected = tool._select_values(values, refresh=True, resolver=lambda: ">=1.0.10")
-        self.assertEqual(selected["executor_install"], tool._soulrun_install(">=1.0.10"))
+    def test_refresh_rejects_a_yanked_floor_without_overwriting_or_printing(self):
+        with patch.object(tool, "_latest_soulrun_requirement", return_value=">=1.0.10"):
+            self.assertEqual(self.run_tool("--write")[0], 0)
+        path = self.skill / "SKILL.md"
+        before = path.read_bytes()
+        data = {"info": {"name": "soulrun"}, "releases": {
+            "1.0.9": [{"yanked": False}], "1.0.10": [{"yanked": True}]}}
+        for action in ("--write", "--print"):
+            with self.subTest(action=action), patch.object(
+                    tool.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
+                code, output = self.run_tool(action, "--refresh-executor-version")
+                self.assertEqual(code, 1)
+                for expected in ("VERSION", ">=1.0.10", ">=1.0.9", "--executor-version-requirement"):
+                    self.assertIn(expected, output)
+                self.assertNotIn("Wrote ", output)
+                self.assertNotIn("python -m pip", output)
+                self.assertEqual(path.read_bytes(), before)
 
-    def test_custom_install_commands_are_never_rewritten_as_managed_commands(self):
+        with patch.object(tool, "_latest_soulrun_requirement", side_effect=AssertionError("explicit")):
+            code, output = self.run_tool("--write", "--refresh-executor-version",
+                                         "--executor-version-requirement", ">=1.0.9")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("current configuration preserved", output)
+        values, _ = tool._executor_input(self.skill)
+        self.assertEqual(values[tool.VERSION_POLICY_KEY], {"requirement": ">=1.0.9", "source": "explicit"})
+        self.assertIn("soulrun>=1.0.9", values["executor_install"])
+
+    def test_refresh_compares_all_components_numerically(self):
+        old = tool._select_values(tool.EXECUTOR_DEFAULTS, resolver=lambda: ">=1.9.9")
+        for bound in (">=1.9.9", ">=1.9.10", ">=1.10.0", ">=2.0.0"):
+            with self.subTest(bound=bound):
+                updated = tool._select_values(old, refresh=True, resolver=lambda: bound)
+                self.assertEqual(updated[tool.VERSION_POLICY_KEY]["requirement"], bound)
+                self.assertIn("soulrun" + bound, updated["executor_install"])
+        for bound in (">=1.8.99", ">=0.99.99"):
+            with self.subTest(bound=bound), self.assertRaises(tool.SkillInterfaceError):
+                tool._select_values(old, refresh=True, resolver=lambda: bound)
+
+    def test_batch_refresh_checks_every_floor_before_writing(self):
+        other = Path(self.temp.name) / "z_second_aisp"
+        other.mkdir()
+        doc = json.loads((self.skill / "aisp.aisop.json").read_bytes())
+        doc[0]["content"]["id"] = other.name
+        (other / "aisp.aisop.json").write_bytes(json.dumps(doc).encode())
+        frozen = {}
+        for skill, bound in ((self.skill, ">=1.0.8"), (other, ">=1.0.10")):
+            values = tool._select_values(tool.EXECUTOR_DEFAULTS, resolver=lambda: bound)
+            path = skill / "SKILL.md"
+            frozen[path] = tool._render_interface(skill, values).encode()
+            path.write_bytes(frozen[path])
+        output = io.StringIO()
+        with patch.object(tool, "_latest_soulrun_requirement", return_value=">=1.0.9") as resolver, \
+                redirect_stdout(output), redirect_stderr(output):
+            code = tool.main([self.temp.name, "--write-all", "--refresh-executor-version"])
+        self.assertEqual(code, 1, output.getvalue())
+        resolver.assert_called_once()
+        self.assertNotIn("Wrote ", output.getvalue())
+        self.assertEqual({path: path.read_bytes() for path in frozen}, frozen)
+
+    def test_mismatched_managed_install_cannot_be_repaired_by_refresh_or_override(self):
+        values = self.write("==1.0.0")
+        path = self.skill / "SKILL.md"
+        text = path.read_text(encoding="utf-8")
+        bad = text.replace("soulrun==1.0.0", "soulrun==0.9.0")
+        self.assertNotEqual(text, bad)
+        path.write_bytes(bad.encode())
+        with patch.object(tool, "_latest_soulrun_requirement", side_effect=AssertionError("preflight first")):
+            for options in (("--refresh-executor-version",), ("--executor-version-requirement", ">=1.0.3")):
+                code, output = self.run_tool("--write", *options)
+                self.assertEqual(code, 1)
+                self.assertIn("AISP_E_M7_SKILL_MD_COMMAND", output)
+                self.assertEqual(path.read_bytes(), bad.encode())
+        values["executor_install"] = tool._soulrun_install("==0.9.0")
+        with self.assertRaises(tool.SkillInterfaceError):
+            tool._select_values(values, requirement="==0.9.0")
+
+    def test_default_install_commands_must_follow_the_frozen_requirement(self):
         for install in ('custom-install "soulrun==1.0.0"',
                         'python -m pip install --index-url https://example.invalid "soulrun>=1.0.0"',
                         'python -m pip install "soulrun>=1.0.0"',
                         'python -m pip install --upgrade "soulrun>=1.0.0" && echo custom'):
-            with self.subTest(install=install):
-                values = {**tool.EXECUTOR_DEFAULTS, "executor_install": install}
-                selected = tool._select_values(values, requirement="==1.0.0")
-                self.assertEqual(selected["executor_install"], install)
-        values = {**tool.EXECUTOR_DEFAULTS, "executor": "another-executor"}
-        self.assertEqual(tool._select_values(values, requirement="==1.0.0")["executor_install"],
-                         tool.EXECUTOR_DEFAULTS["executor_install"])
+            with self.subTest(install=install), self.assertRaises(tool.SkillInterfaceError):
+                tool._select_values({**tool.EXECUTOR_DEFAULTS, "executor_install": install}, requirement=">=1.0.0")
+        with self.assertRaises(tool.SkillInterfaceError):
+            tool._select_values({**tool.EXECUTOR_DEFAULTS, "executor": "other"}, requirement="==1.0.0")
+
+    def test_preserve_python_launcher_and_compatible_install_command(self):
+        for launcher in ("python", "python3", "python3.11", "py"):
+            with self.subTest(launcher=launcher):
+                values = tool._select_values(tool.EXECUTOR_DEFAULTS, requirement=">=1.0.0")
+                values["executor_install"] = launcher + " -m pip install --upgrade soulrun"
+                self.assertEqual(tool._select_values(values, refresh=True), values)
+                selected = tool._select_values(values, requirement="==1.0.2")
+                self.assertEqual(tool.direct_form("install", selected["executor_install"])[0], launcher)
+                self.assertEqual(tool.direct_form("install", selected["executor_install"])[-1], "soulrun==1.0.2")
+                values["executor_install"] = launcher + ' -m pip install --upgrade "soulrun>=1.0.0"'
+                values[tool.VERSION_POLICY_KEY]["source"] = "latest_stable"
+                refreshed = tool._select_values(values, refresh=True, resolver=lambda: ">=1.0.3")
+                self.assertEqual(refreshed["executor_install"], launcher + ' -m pip install --upgrade "soulrun>=1.0.3"')
 
     def test_version_policy_is_small_strict_and_not_a_shell_expression(self):
         for requirement in ("latest", ">=latest", "1.0.0", "=1.0.0", ">1.0.0", ">=1.0", ">=01.0.0", ">=1.0.0;echo injected", ">=1.0.0,<2.0.0", None, 1):
@@ -544,7 +643,9 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
                 tool._policy(value)
 
     def test_other_executors_keep_commands_and_never_fall_back_to_soulrun(self):
-        values = {key: "demorun " + key for key in tool.EXECUTOR_DEFAULTS}
+        values = {"executor": "demo", "executor_version": "demorun --version",
+                  "executor_command": 'demorun "<the folder of this SKILL.md>"',
+                  "executor_help": "demorun --help", "executor_install": "demo-install"}
         with patch.object(tool, "_latest_soulrun_requirement", side_effect=AssertionError("no vendor fallback")):
             explicit = tool._select_values(values, requirement="==2.4.0")
             for key in tool.EXECUTOR_DEFAULTS:
@@ -553,7 +654,9 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
             with self.assertRaises(tool.SkillInterfaceError):
                 tool._select_values(values)
         (self.skill / "SKILL.md").write_text(tool._render_interface(self.skill, explicit), encoding="utf-8")
-        self.assertEqual(tool.validate_skill_md(self.skill), [])
+        issues = tool.validate_skill_md(self.skill)
+        self.assertEqual([(i["severity"], i["code"]) for i in issues], [("WARN", "AISP_W_M7_SKILL_MD_EXECUTOR")])
+        self.assertTrue(tool.check_skill_md(self.skill)[0])
 
     def assert_old_interface_rejected(self, old, expected_code):
         path = self.skill / "SKILL.md"
@@ -607,6 +710,21 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
                     before = path.read_bytes()
                     self.assertNotEqual(self.run_tool("--write")[0], 0)
                     self.assertEqual(path.read_bytes(), before)
+
+    def test_default_resolution_requires_an_available_stable_soulrun_at_or_above_104(self):
+        live = {"yanked": False}
+        withdrawn = {"yanked": True}
+        for files, expected in (([], None), ([withdrawn], None), ([withdrawn, live], ">=1.0.4")):
+            releases = {"1.0.3": [live], "1.0.4": files, "1.0.5rc1": [live]}
+            data = {"info": {"name": "soulrun"}, "releases": releases}
+            with self.subTest(files=files), patch.object(
+                tool.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(data).encode())
+            ):
+                if expected is None:
+                    with self.assertRaisesRegex(tool.SkillInterfaceError, r">=1\.0\.4"):
+                        tool._latest_soulrun_requirement()
+                else:
+                    self.assertEqual(tool._latest_soulrun_requirement(), expected)
 
     def test_latest_selection_is_numeric_and_excludes_pre_dev_and_yanked(self):
         data = {"info": {"name": "SoulRun"}, "releases": {"1.0.9": [{"yanked": False}], "1.0.10": [{"yanked": False}],
@@ -682,6 +800,20 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
             actual = tool._release(installed)
             self.assertEqual(actual >= tool._release(bound) if operator == ">=" else actual == tool._release(bound), expected)
 
+    def test_check_uses_frozen_version_without_generation_flags(self):
+        with patch.object(tool.urllib.request, "urlopen", side_effect=AssertionError("offline")):
+            self.write(">=1.0.3")
+            path = self.skill / "SKILL.md"
+            frozen = path.read_bytes()
+            for action in ("--check", "--check-all"):
+                with self.subTest(action=action), self.assertRaises(SystemExit) as error:
+                    self.run_tool(action, "--executor-version-requirement", ">=1.0.3")
+                self.assertEqual(error.exception.code, 2)
+                self.assertEqual(path.read_bytes(), frozen)
+            code, output = self.run_tool("--check")
+            self.assertEqual(code, 0, output)
+            self.assertEqual(path.read_bytes(), frozen)
+
     def test_check_options_and_duplicate_policy_keys_never_trigger_resolution(self):
         self.write()
         with patch.object(tool.urllib.request, "urlopen", side_effect=AssertionError("read-only")):
@@ -699,13 +831,14 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
         program = json.loads(tool.BOOTSTRAP_JSON)[1]["content"]
         functions = program["functions"]
         self.assertTrue(functions["check"]["step2"].startswith("sys.assert"))
-        self.assertTrue(functions["install"]["step3"].startswith("sys.assert"))
+        self.assertTrue(functions["install"]["step1"].startswith("sys.assert"))
+        self.assertTrue(functions["install"]["step4"].startswith("sys.assert"))
         self.assertTrue(functions["prepare_install"]["step2"].startswith("sys.assert"))
         self.assertTrue(functions["ask"]["step1"].startswith("sys.io.confirm"))
         self.assertEqual(functions["check"]["on_error"]["assertion_error"], "unavailable")
         self.assertEqual(functions["install"]["on_error"]["assertion_error"], "unavailable")
         self.assertIn("Do not query a package index", functions["check"]["step3"])
-        self.assertIn("downgrade", functions["prepare_install"]["step1"])
+        self.assertIn("downgrade", functions["prepare_install"]["step3"])
         self.assertIn("business confirmation", functions["run"]["constraints"][0])
         self.assertIn("Do not answer the request yourself, not even partly: give no substitute result, analysis or advice. You may only offer other help and wait for the user to choose.", functions["unavailable"]["constraints"])
         self.assertIn("After a failed installation or upgrade, run {executor_version} again and tell the user truthfully whether a previously installed executor still works; even if it does, never run this skill with an executor that does not satisfy executor_version_policy, in any environment.", functions["unavailable"]["constraints"])
@@ -714,6 +847,29 @@ class ExecutorVersionPolicyTests(unittest.TestCase):
         self.assertIn("missing unrelated dependency/helper", functions["probe_error"]["step1"])
         self.assertEqual(program["aisp_contract"]["non_negotiable"][2]["enforced_by"], "ask.step1:sys.io.confirm")
 
+    def test_c4_fixed_gate_and_unavailable_edges_are_bound_to_current_plan(self):
+        body = json.loads(tool.BOOTSTRAP_JSON)[1]["content"]
+        flow = body["aisop"]["main"]
+        functions = body["functions"]
+        incoming = [line.strip() for line in flow.splitlines() if " install[" in line]
+        self.assertEqual(incoming, ["ask -->|install| install[Install and verify the executor]"])
+        ask = functions["ask"]
+        self.assertEqual(ask["step1"], "sys.io.confirm('Apply the executor installation plan shown above?', options=['install', 'do_not_install']) -> choice")
+        self.assertEqual(ask["on_error"], {"confirm_rejected": "unavailable", "confirm_timeout": "unavailable", "default": "unavailable"})
+        self.assertIn("prepare_install --> ask", flow)
+        self.assertIn("ask -->|do_not_install| unavailable", flow)
+        self.assertIn("ask -.-> unavailable", flow)
+        self.assertIn("check{Check the executor package version} -->|satisfied| run", flow)
+        show = functions["prepare_install"]["step3"]
+        for field in ("installed version or confirmed absence", "concrete target version", "destination environment", "exact command"):
+            self.assertIn(field, show)
+        install = functions["install"]
+        self.assertIn("still match the plan shown to and approved by the user", install["step1"])
+        self.assertEqual(install["step2"], "sys.run('{executor_install}') -> install_log")
+        self.assertEqual(install["step3"], "sys.run('{executor_version}') -> installed")
+        self.assertIn("exactly the approved release", install["step4"])
+        self.assertEqual(install["on_error"]["assertion_error"], "unavailable")
+        self.assertIn("fresh consent", install["constraints"][0])
 
 if __name__ == "__main__":
     unittest.main()

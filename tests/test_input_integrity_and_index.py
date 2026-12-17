@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,6 +36,123 @@ light = module(CREATOR / "scripts/validate_aisp_skill.py", "integrity_light")
 
 
 class InputIntegrityAndIndexTests(unittest.TestCase):
+    def test_standalone_draft_does_not_register_or_repair_parent(self):
+        for folder in ("drafts", "aisp"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as tmp:
+                parent = Path(tmp) / folder
+                pkg = shutil.copytree(SEED.parent, parent / SEED.parent.name)
+                report = aisp_validate.validate_skill(pkg, strict_readme=True)
+                self.assertTrue(report["conformant"], report)
+                self.assertEqual((report["fail_count"], report["warning_count"]), (0, 0))
+                self.assertEqual(list(parent.iterdir()), [pkg])
+
+    def test_ec1_standard_distinguishes_required_and_recommended_files(self):
+        path = ROOT / "specification/standards/AISP_Standard.ecosystem.aisop.json"
+        rule = json.loads(path.read_bytes())[0]["content"]["ecosystem_rules"]["rules"]["EC1"]
+        self.assertEqual(rule["severity"], "FAIL")
+        self.assertEqual(rule["severity_by_missing_file"], {
+            "README.md": "FAIL", "aisp_list.py": "WARNING", "aisp_list.json": "WARNING",
+        })
+
+    def test_ec1_reports_each_missing_collection_file_independently(self):
+        for readme, script, index in product((False, True), repeat=3):
+            with self.subTest(readme=readme, script=script, index=index), tempfile.TemporaryDirectory() as tmp:
+                parent = Path(tmp) / "aisp"
+                shutil.copytree(SEED.parent, parent / SEED.parent.name)
+                expected = []
+                if readme:
+                    # Presence is automatic. The four required topics still need human review.
+                    (parent / "README.md").write_text("# Collection\n", encoding="utf-8")
+                else:
+                    expected.append(("EC1", "AISP_E_EC1_README", "FAIL"))
+                if script:
+                    shutil.copyfile(ROOT / "examples/aisp/aisp_list.py", parent / "aisp_list.py")
+                else:
+                    expected.append(("EC1", "AISP_W_EC1_NO_SCRIPT", "WARN"))
+                if index:
+                    discovery = self.discovery(parent)
+                    rows, errors = discovery.discover()
+                    self.assertEqual(errors, [])
+                    (parent / "aisp_list.json").write_text(discovery.render_index(rows), encoding="utf-8")
+                else:
+                    expected.append(("EC1", "AISP_W_EC1_NO_INDEX", "WARN"))
+
+                report = aisp_validate.validate_aisp_dir(parent)
+                self.assertEqual([r["id"] for r in report["skill_reports"]], [SEED.parent.name])
+                self.assertCountEqual(
+                    [(r["rule_id"], r["code"], r["severity"]) for r in report["results"] if not r["passed"]],
+                    expected,
+                )
+                self.assertEqual(report["fail_count"], int(not readme))
+                self.assertEqual(report["warning_count"], int(not script) + int(not index))
+                self.assertIs(report["conformant"], readme)
+
+    def test_canonical_hash_alone_does_not_bind_json_entry_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp) / SEED.parent.name
+            shutil.copytree(SEED.parent, pkg)
+            program = pkg / SEED.name
+            original = program.read_bytes()
+            first = aisp_hash.compute_manifest(pkg)
+            doc = json.loads(original)
+            graphs = doc[1]["content"]["aisop"]
+            graphs["main"] = dict(reversed(list(graphs["main"].items())))
+            program.write_bytes(json.dumps(doc).encode("utf-8"))
+            self.assertNotEqual(original, program.read_bytes())
+            self.assertEqual(next(iter(json.loads(original)[1]["content"]["aisop"]["main"])), "start")
+            self.assertEqual(next(iter(json.loads(program.read_bytes())[1]["content"]["aisop"]["main"])), "end_node")
+            second = aisp_hash.compute_manifest(pkg)
+            for key in ("program_sha256", "package_sha256"):
+                self.assertEqual(first[key], second[key])
+
+    def test_missing_and_non_directory_catalog_return_reports(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "file").write_text("plain", encoding="utf-8")
+            for name in ("absent", "file"):
+                with self.subTest(name=name):
+                    report = aisp_validate.validate_aisp_dir(root / name)
+                    self.assertFalse(report["conformant"])
+                    self.assertEqual(report["skill_reports"], [])
+                    self.assertIn("AISP_E_EC1_README", {row["code"] for row in report["results"]})
+
+    def test_catalog_cannot_silently_drop_installer_renames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp) / "aisp"
+            parent.mkdir()
+            (parent / "README.md").write_text("Catalog", encoding="utf-8")
+            changed = parent / "simple"
+            shutil.copytree(SEED.parent, changed)
+            original = (changed / SEED.name).read_bytes()
+            for mixed in (False, True):
+                with self.subTest(mixed=mixed):
+                    if mixed:
+                        shutil.copytree(SEED.parent, parent / SEED.parent.name)
+                    report = aisp_validate.validate_aisp_dir(parent)
+                    self.assertFalse(report["conformant"])
+                    problems = [r for r in report["results"] if r["code"] == "AISP_E_M2_SUFFIX"]
+                    self.assertEqual(len(problems), 1)
+                    self.assertEqual(Path(problems[0]["path"]), changed.resolve())
+                    self.assertEqual(len(report["skill_reports"]), int(mixed))
+                    self.assertEqual((changed / SEED.name).read_bytes(), original)
+            self.assertIn("simple_aisp", next(
+                r["message"] for r in aisp_validate.validate_skill(changed)["results"]
+                if r["code"] == "AISP_E_M2_ID_MISMATCH"
+            ))
+
+    def test_directory_check_keeps_nonpackages_and_shared_resources_separate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            (parent / "README.md").write_text("Catalog", encoding="utf-8")
+            for folder in ("_shared", ".version_history", "archive/nested"):
+                shutil.copytree(SEED.parent, parent / folder)
+            (parent / "plain").mkdir()
+            (parent / "plain/SKILL.md").write_text("Plain skill", encoding="utf-8")
+            report = aisp_validate.validate_aisp_dir(parent)
+            self.assertTrue(report["conformant"], report)
+            self.assertIn("AISP_W_EC3_SHARED", [item["code"] for item in report["results"]])
+            self.assertEqual(report["skill_reports"], [])
+
     def make_skill(self, parent):
         skill = Path(parent) / "simple_aisp"
         skill.mkdir()
@@ -53,6 +171,15 @@ class InputIntegrityAndIndexTests(unittest.TestCase):
         (skill / "SKILL.md").write_text(render_skill_md(skill, executor_version_requirement=">=1.0.1"), encoding="utf-8")
         (skill / "README.md").write_text(render_readme(skill), encoding="utf-8")
 
+    def assert_projection_rejected(self, skill, doc):
+        # A bad source field must fail before it can replace a valid interface.
+        old = (skill / "SKILL.md").read_bytes()
+        (skill / "aisp.aisop.json").write_text(json.dumps(doc), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "string"):
+            render_skill_md(skill, executor_version_requirement=">=1.0.1")
+        self.assertEqual((skill / "SKILL.md").read_bytes(), old)
+        (skill / "README.md").write_text(render_readme(skill), encoding="utf-8")
+
     def test_optional_known_metadata_types_cannot_be_washed_by_current_projections(self):
         cases = []
         for field in ("summary", "description", "license", "system_prompt"):
@@ -65,10 +192,17 @@ class InputIntegrityAndIndexTests(unittest.TestCase):
                 skill = self.make_skill(tmp)
                 doc = json.loads(SEED.read_text(encoding="utf-8"))
                 doc[index]["content"][field] = value
-                self.project_document(skill, doc)
+                errors = {"AISP_E_M1_FIELD"}
+                if field in {"summary", "description", "license"}:
+                    self.assert_projection_rejected(skill, doc)
+                    errors.add("AISP_E_M7_SKILL_MD_INPUT")
+                else:
+                    self.project_document(skill, doc)
+                if field == "params":
+                    errors.add("AISOP_E_SUBGRAPH_PARAMS")
                 report = aisp_validate.validate_skill(skill, strict_readme=True)
                 self.assertFalse(report["conformant"])
-                self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"}, {"AISP_E_M1_FIELD"})
+                self.assertEqual({r["code"] for r in report["results"] if r["severity"] == "FAIL"}, errors)
                 local = light.validate(str(skill))
                 self.assertFalse(local["m1_to_m6_pass"])
                 self.assertIn("AISP_E_M1_FIELD", {r["code"] for r in local["issues"]})
@@ -100,20 +234,34 @@ class InputIntegrityAndIndexTests(unittest.TestCase):
             self.assertTrue(aisp_validate.validate_skill(skill, strict_readme=True)["conformant"])
             self.assertTrue(light.validate(str(skill))["m1_to_m6_pass"])
 
-    def test_empty_optional_text_and_open_world_parameters_remain_valid(self):
+    def test_empty_optional_text_and_open_extensions_with_simple_params(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill = self.make_skill(tmp)
             doc = json.loads(SEED.read_text(encoding="utf-8"))
             doc[0]["content"].update({"summary": "", "description": "", "system_prompt": "",
-                                      "params": {"request": {"type": "string", "default": ""},
-                                                 "license": {}, "system_prompt": [], "user_input": False,
-                                                 "tools": {"vendor_options": []}},
+                                      "params": {"request": "string", "quantity": "number", "enabled": "boolean",
+                                                 "items": "array", "options": "object", "nothing": "null"},
                                       "vendor_extension": {"nested": [None, True, "allowed"]}})
             doc[1]["content"].update({"user_input": "", "tools": {"display_only": True},
                                       "vendor_extension": {"allowed": True}})
             self.project_document(skill, doc)
             self.assertTrue(aisp_validate.validate_skill(skill, strict_readme=True)["conformant"])
             self.assertTrue(light.validate(str(skill))["m1_to_m6_pass"])
+
+    def test_open_extensions_do_not_relax_declared_parameter_types(self):
+        old = {"request": {"type": "string", "default": ""}, "license": {},
+               "system_prompt": [], "user_input": False, "tools": {"vendor_options": []}}
+        for name, value in [*old.items(), ("source", "string|null"), ("explicit", None)]:
+            with self.subTest(name=name, value=value), tempfile.TemporaryDirectory() as tmp:
+                skill = self.make_skill(tmp)
+                doc = json.loads(SEED.read_text(encoding="utf-8"))
+                doc[0]["content"]["vendor_extension"] = old
+                doc[0]["content"]["params"] = {name: value}
+                self.project_document(skill, doc)
+                report = aisp_validate.validate_skill(skill, strict_readme=True)
+                self.assertFalse(report["conformant"])
+                errors = [row["code"] for row in report["results"] if row["severity"] == "FAIL"]
+                self.assertEqual(errors, ["AISOP_E_SUBGRAPH_PARAMS"])
 
     def test_license_omission_still_warns_instead_of_becoming_a_required_field(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -135,8 +283,15 @@ class InputIntegrityAndIndexTests(unittest.TestCase):
                     skill = self.make_skill(tmp)
                     doc = json.loads(SEED.read_text(encoding="utf-8"))
                     doc[0]["content"][field] = value
-                    self.project_document(skill, doc)
-                    self.assertIn("AISP_E_M1_FIELD", {r["code"] for r in aisp_validate.validate_skill(skill)["results"]})
+                    if field == "name" and not isinstance(value, str):
+                        self.assert_projection_rejected(skill, doc)
+                    else:
+                        self.project_document(skill, doc)
+                    report = aisp_validate.validate_skill(skill, strict_readme=True)
+                    failures = {r["code"] for r in report["results"] if r["severity"] == "FAIL"}
+                    self.assertIn("AISP_E_M1_FIELD", failures)
+                    if field == "name" and not isinstance(value, str):
+                        self.assertIn("AISP_E_M7_SKILL_MD_INPUT", failures)
                     self.assertIn("AISP_E_M1_FIELD", {r["code"] for r in light.validate(str(skill))["issues"]})
 
     def test_blank_license_stays_advisory_with_warning_exit_policy(self):
@@ -166,7 +321,7 @@ class InputIntegrityAndIndexTests(unittest.TestCase):
         self.assertIn("array of non-empty strings", text)
         self.assertNotIn("or structured tool objects", text)
         self.assertNotIn('MUST start with "aisp.skill."', (ROOT / "specification/aisp.proto").read_text(encoding="utf-8"))
-        self.assertIn("aisp.skill.v<major>", (ROOT / "specification/aisp.proto").read_text(encoding="utf-8"))
+        self.assertIn("MUST be exactly aisp.skill.v1", (ROOT / "specification/aisp.proto").read_text(encoding="utf-8"))
 
     def test_tools_declaration_types_match_core_without_making_tools_required(self):
         cases = [(None, False), (False, False), (3, False), ("shell", False), ({}, False),
@@ -265,7 +420,14 @@ if ($null -eq $definition) { throw 'Privacy function missing' }
 $rootPath = $env:AISP_PRIVACY_FIXTURE
 $file = Join-Path $rootPath '[literal].txt'
 $utf8 = [Text.UTF8Encoding]::new($false)
-foreach ($text in @('', 'runner root user', "`r`n")) {
+$clean = @(
+  '', 'runner root user', 'API_KEY=YOUR_API_KEY_HERE', 'https://example.invalid/file', "`r`n",
+  ('token = ' + 'os.environ.get("TOKEN")'), 'api_key = os.getenv("SERVICE_KEY")',
+  "password = os.environ['PASSWORD']", 'token = os.environ.get("ACCESS_TOKEN", None) # optional',
+  ('token = ' + 'os.environ.get("TOKEN", "")'), ('token = ' + 'os.environ.get("TOKEN", "example_value")'),
+  '{"password":"YOUR_PASSWORD_HERE"}', 'token: replace_me'
+)
+foreach ($text in $clean) {
   [IO.File]::WriteAllText($file, $text, $utf8)
   Assert-NoPrivatePathLeak
 }
@@ -274,11 +436,35 @@ $markers = @(
   ('C:' + [char]47 + 'Users' + [char]47 + 'synthetic'),
   ('D:' + [char]92 + 'synthetic'),
   ('d:' + [char]47 + 'synthetic'),
+  ('/mnt/' + 'c/' + 'Users/' + 'synthetic'),
+  ('https://' + 'test:synthetic' + '@example.invalid/'),
+  ('https:\/\/' + 'test:synthetic' + '@example.invalid/'),
+  ('Authorization: Bearer ' + ('X' * 24)),
+  ('authorization: Basic ' + ('Y' * 20)),
+  ('ghp_' + ('X' * 36)),
+  ('github_pat_' + ('X' * 61)),
+  ('sk-proj-' + ('T' * 35)),
+  ('SERVICE_API_KEY=' + ('b' * 20)),
+  ('{"client_' + 'secret":"' + ('z' * 32) + '"}'),
+  ('?access_token=' + ('z' * 20)),
+  ('DB_PASSWORD=' + 'Da:3@$?7#f*%&z'),
+  ('pass' + 'word: "' + 'Ty!7 a#8?b+ck1' + '"'),
+  ('{"client_' + 'secret":"' + 'Bx@9\"34 ?$%c+77' + '"}'),
+  ("API_TOKEN='" + 'B@$9 a#1^/2%?' + "'"),
+  ('token = ' + 'os.environ.get("TOKEN", "Ab#4!g$?K@0&xyz")'),
+  ('password = ' + 'os.getenv("PASSWORD", "Ab#4!g$?K@0&xyz")'),
+  ('token = ' + '"os.environ.get(\"TOKEN\")"'),
+  ('API_KEY=' + 'YOUR_API_KEY_HERE!suffix'),
   ('BEGIN ' + 'PRIVATE KEY'),
   ('BEGIN ' + 'RSA ' + 'PRIVATE KEY'),
   ('BEGIN ' + 'EC ' + 'PRIVATE KEY'),
   ('BEGIN ' + 'DSA ' + 'PRIVATE KEY'),
-  ('BEGIN ' + 'OPENSSH ' + 'PRIVATE KEY')
+  ('BEGIN ' + 'OPENSSH ' + 'PRIVATE KEY'),
+  ('BEGIN ' + 'ENCRYPTED ' + 'PRIVATE KEY'),
+  ('F:' + [char]92 + [char]92 + 'Users' + [char]92 + [char]92 + 'synthetic'),
+  ([char]47 + 'home' + [char]47 + 'synthetic'),
+  ('file://' + [char]47 + 'Users' + [char]47 + 'synthetic'),
+  ([char]47 + 'Users' + [char]47 + 'synthetic')
 )
 foreach ($encoding in @($utf8, [Text.UTF8Encoding]::new($true), [Text.Encoding]::Unicode)) {
   foreach ($marker in $markers) {
@@ -305,7 +491,41 @@ $blocked = $false
 try { Assert-NoPrivatePathLeak } catch { $blocked = $_.Exception.Message.StartsWith('Potential private path/key leak found:') }
 if (-not $blocked) { throw 'File below the size limit was not scanned' }
 [IO.File]::WriteAllText($file, ($markers[0] + ('x' * (5MB - $markers[0].Length))), $utf8)
+$blocked = $false
+try { Assert-NoPrivatePathLeak } catch { $blocked = $_.Exception.Message.Contains('5 MiB') }
+if (-not $blocked) { throw 'An unscanned file must not produce a passing result' }
+[IO.File]::WriteAllBytes($file, [byte[]]@(0xff, 0x80, 0x81))
+$blocked = $false
+try { Assert-NoPrivatePathLeak } catch { $blocked = $_.Exception.Message.StartsWith('Privacy scan could not read ') }
+if (-not $blocked) { throw 'Undecodable file was not rejected' }
+[IO.File]::WriteAllText($file, '', $utf8)
+foreach ($name in @('.env.example', 'id_rsa.pub', 'certificate.pem', 'secrets.example.json', 'message.txt')) {
+  [IO.File]::WriteAllText((Join-Path $rootPath $name), 'placeholder', $utf8)
+}
 Assert-NoPrivatePathLeak
+foreach ($name in @('.npmrc', '.git-credentials', 'id_ecdsa', 'private.pem', 'debug.log.1', 'sample.key', 'trace.har', 'private.jks', 'user.keystore', 'vault.kdbx', 'secrets.toml', '.credentials.json', 'credentials.yaml', 'pip.ini', '.envrc', 'secrets.json', 'credentials.json')) {
+  $path = Join-Path $rootPath $name
+  [IO.File]::WriteAllText($path, 'synthetic', $utf8)
+  $blocked = $false
+  try { Assert-NoPrivatePathLeak } catch { $blocked = $_.Exception.Message.StartsWith('Private file or directory name') }
+  if (-not $blocked) { throw 'Private name was not rejected' }
+  [IO.File]::Delete($path)
+}
+foreach ($rel in @(
+  '.codex/auth.json', '.codex/sessions/case.jsonl', '.claude/projects/case.jsonl', '.codex/history.jsonl',
+  '.claude/history.jsonl', '.codex/archived_sessions/case.jsonl',
+  'nested/.CLAUDE/HISTORY.JSONL', 'nested/.CODEX/ARCHIVED_SESSIONS/case.jsonl'
+)) {
+  $path = Join-Path $rootPath $rel
+  $dir = [IO.Path]::GetDirectoryName($path)
+  [IO.Directory]::CreateDirectory($dir) | Out-Null
+  [IO.File]::WriteAllText($path, 'synthetic', $utf8)
+  $blocked = $false
+  try { Assert-NoPrivatePathLeak } catch { $blocked = $_.Exception.Message.StartsWith('Private file or directory name') }
+  if (-not $blocked) { throw 'Private session data was not rejected' }
+  [IO.File]::Delete($path)
+  [IO.Directory]::Delete($dir)
+}
 Write-Output 'PRIVACY_FIXTURES_PASS'
 '''
         for shell in dict.fromkeys(shells):
@@ -319,6 +539,56 @@ Write-Output 'PRIVACY_FIXTURES_PASS'
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 self.assertIn("PRIVACY_FIXTURES_PASS", proc.stdout)
 
+    def test_release_preflight_runs_before_parsers_and_withholds_diagnostics(self):
+        script = ROOT / "scripts/release_check.ps1"
+        text = script.read_text(encoding="utf-8")
+        run = text.split("Push-Location $rootPath", 1)[1]
+        self.assertLess(run.index("Assert-NoPrivatePathLeak"), run.index('Invoke-Checked "JSON syntax"'))
+        self.assertGreater(run.rindex("Assert-NoPrivatePathLeak"), run.index('Invoke-Checked "unit tests"'))
+        workflow = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        self.assertLess(workflow.index("release_check.ps1 -PrivacyOnly"), workflow.index("Check JSON syntax"))
+        self.assertGreater(workflow.rindex("release_check.ps1 -PrivacyOnly"), workflow.index("Check local Markdown links"))
+        for line in workflow.splitlines():
+            if "run: python " in line or "python -B - " in line:
+                self.assertIn(">/dev/null 2>&1", line)
+        self.assertNotIn('echo "$status"', workflow)
+        for shell in dict.fromkeys(p for p in (shutil.which("pwsh"), shutil.which("powershell")) if p):
+            with self.subTest(shell=Path(shell).name), tempfile.TemporaryDirectory(prefix="aisp-canary-") as tmp:
+                folder = Path(tmp) / "private-run-canary"
+                folder.mkdir()
+                path = folder / "unpublished-canary.json"
+                args = [shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script), "-Root", tmp]
+                for data, expected in (
+                    ("{" + chr(47) + "home" + chr(47) + "synthetic-canary", "Potential private path/key leak"),
+                    ("password=" + "synthetic-canary" * 2, "Potential private path/key leak"),
+                    ('{"pass' + 'word":"' + 's!m?7#canary@qa' + '"}', "Potential private path/key leak"),
+                    ("{synthetic-canary", "Invalid JSON in source tree"),
+                ):
+                    path.write_text(data, encoding="utf-8")
+                    proc = subprocess.run(args, capture_output=True, timeout=30)
+                    self.assertNotEqual(proc.returncode, 0)
+                    output = proc.stdout + proc.stderr
+                    self.assertIn(expected.encode(), output)
+                    self.assertNotIn(b"canary", output)
+                    self.assertNotIn(str(ROOT).encode(), output)
+                path.write_text("{}", encoding="utf-8")
+                template = folder / ".env.example"
+                template.write_text("API_KEY=" + "private-canary" * 2, encoding="utf-8")
+                proc = subprocess.run([*args, "-PrivacyOnly"], capture_output=True, timeout=30)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(b"Potential private path/key leak", proc.stdout + proc.stderr)
+                self.assertNotIn(b"canary", proc.stdout + proc.stderr)
+                template.write_text("API_KEY=<value>", encoding="utf-8")
+                # Also test the actual documented entry without an explicit -Root.
+                local = Path(tmp) / "scripts" / script.name
+                local.parent.mkdir()
+                shutil.copyfile(script, local)
+                proc = subprocess.run([shell, "-NoLogo", "-NoProfile", "-NonInteractive",
+                                       "-File", str(local), "-PrivacyOnly"], cwd=folder,
+                                      capture_output=True, timeout=30)
+                self.assertEqual(proc.returncode, 0)
+                self.assertNotIn(b"unit tests", proc.stdout)
+
     def test_json_null_and_other_non_program_values_never_pass_strict_validation(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill = self.make_skill(tmp)
@@ -331,7 +601,9 @@ Write-Output 'PRIVACY_FIXTURES_PASS'
                     report = json.loads(out.getvalue())["reports"][0]
                     self.assertEqual(code, 1)
                     self.assertFalse(report["conformant"])
-                    self.assertIn("AISP_E_M1_SHAPE", {r["code"] for r in report["results"]})
+                    failures = {r["code"] for r in report["results"] if r["severity"] == "FAIL"}
+                    self.assertIn("AISOP_E_SUBGRAPH_SHAPE", failures)
+                    self.assertNotIn("AISP_E_M1_JSON", failures)
 
     def test_parse_errors_remain_distinct_from_json_null(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -460,18 +732,35 @@ Write-Output 'PRIVACY_FIXTURES_PASS'
                 read.assert_not_called()
 
     def test_candidate_reference_payload_cannot_claim_pass_with_failed_results(self):
+        info = {"severity": "INFO", "passed": True, "code": "AISP_I_M7_SKILL_MD"}
         cases = [
             {"conformant": True, "fail_count": 1, "results": [{"severity": "FAIL", "passed": False}]},
             {"conformant": True, "fail_count": 0, "results": [{"severity": "FAIL", "passed": False}]},
             {"conformant": True, "fail_count": 0, "results": []},
+            {"conformant": True, "results": [info]},
+            {"conformant": True, "fail_count": False, "results": [info]},
+            {"conformant": True, "fail_count": 0.0, "results": [info]},
         ]
+        for invalid in ({}, dict(info, severity="FAIL"), dict(info, severity=[]),
+                        dict(info, code={}), dict(info, passed="true"),
+                        dict(info, passed=False), dict(info, severity="WARN")):
+            cases.append({"conformant": True, "fail_count": 0, "results": [info, invalid]})
         for entry in cases:
             with self.subTest(entry=entry):
                 report = {"results": [], "artifacts": {}}
                 proc = {"exit_code": 0, "stdout": json.dumps({"reports": [entry]}), "stderr": ""}
                 with patch.object(gate, "run_process", return_value=proc):
                     gate.check_reference_tools(CREATOR, CREATOR, report)
-                self.assertTrue(gate.has_failures(report))
+                self.assertIn("AISP_E_CANDIDATE_REFERENCE_VALIDATION", {item["code"] for item in report["results"]})
+
+    def test_candidate_accepts_a_real_reference_report(self):
+        entry = aisp_validate.validate_skill(SEED.parent, strict_readme=True)
+        self.assertTrue(entry["conformant"], entry)
+        proc = {"exit_code": 0, "stdout": json.dumps({"reports": [entry]}), "stderr": ""}
+        report = {"results": [], "artifacts": {}}
+        with patch.object(gate, "run_process", return_value=proc):
+            gate.check_reference_tools(SEED.parent, CREATOR, report)
+        self.assertFalse(gate.has_failures(report), report)
 
     def test_index_write_refuses_hardlinks_but_readonly_check_is_allowed(self):
         with tempfile.TemporaryDirectory() as tmp:

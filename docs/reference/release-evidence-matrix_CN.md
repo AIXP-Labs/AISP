@@ -6,13 +6,17 @@
 
 发布门故意分层。静态校验、生成文档检查、runtime trace 检查、clean-tree 检查是不同类型的证据。仓库检查通过是发布的必要条件，不是充分条件：适用的真实宿主/运行时验收、已知限制审查及明确发布授权仍须分别满足。它们均不能让未签名来源的技能包自动可信。
 
+### 随仓示例的执行器证据
+
+离线检查逐项核对安装命令与显式版本要求 `soulrun>=1.0.4`。做运行验收时，另记宿主实际使用的软件包版本、引擎版本和构建标识。将 `soulrun --verify-engine` 的本地一致性结果与制品 SHA-256 分开记录。确认是否通过、写入次数及读回归属都需要独立证据。见[首次运行](../guides/run-your-first-skill_CN.md)。
+
 ---
 
 ## 读者路径
 
 | 读者 | 起点 | 后续阅读 |
 |------|------|----------|
-| 技能作者 | [`docs/guides/first-aisp-skill.md`](../guides/first-aisp-skill.md) | [`docs/guides/conformance-walkthrough_CN.md`](../guides/conformance-walkthrough_CN.md), [`docs/reference/generated-readme.md`](generated-readme.md) |
+| 技能作者 | [`docs/guides/first-aisp-skill_CN.md`](../guides/first-aisp-skill_CN.md) | [`docs/guides/conformance-walkthrough_CN.md`](../guides/conformance-walkthrough_CN.md), [`docs/reference/generated-readme.md`](generated-readme.md) |
 | Runtime 实现者 | [`docs/reference/registry-runtime-artifacts.md`](registry-runtime-artifacts.md) | [`docs/reference/validator-coverage.md`](validator-coverage.md), [`specification/AISP_Protocol_cn.md`](https://github.com/AIXP-Labs/AISP/blob/main/specification/AISP_Protocol_cn.md) |
 | 发布审查者 | 本页 | [`docs/reference/validator-coverage.md`](validator-coverage.md), [`docs/topics/security-model.md`](../topics/security-model.md) |
 | Registry 维护者 | [`docs/reference/registry-runtime-artifacts.md`](registry-runtime-artifacts.md) | [`docs/reference/threat-taxonomy.md`](threat-taxonomy.md), [`docs/topics/discovery-and-registry.md`](../topics/discovery-and-registry.md) |
@@ -24,9 +28,9 @@
 | 证据层级 | 由谁产生 | 适合证明 | 不适合证明 |
 |----------|----------|----------|------------|
 | 静态包证据 | `aisp_validate.py`、schemas、index checks | 文件夹形状、合同形状、绑定、资源路径、静态安全规则 | runtime 行为 |
-| 派生接口证据 | `aisp_readme.py`、`aisp_skill_md.py`、bridge validator | README 派生；SKILL.md 与业务程序、五个命令字符串及冻结版本策略、生成器修订一致 | 执行器认证、安全、信任或平台执行 |
+| 派生接口证据 | `aisp_readme.py`、`aisp_skill_md.py`、bridge validator | README 派生；SKILL.md 与业务程序、五项启动字符串及冻结版本策略、生成器修订一致 | 执行器认证、安全、信任或平台执行 |
 | Runtime trace 证据 | `aisp_check_runtime_trace.py`、`--runtime-trace` | 核对所提供 trace 中部分 R 系列事件声明 | 独立证明事件真实发生，或 trace source 本身可信 |
-| 完整性证据 | `aisp_hash.py`、manifests | 本地内容完整性可重算 | 背书、安全性或 provenance 本身 |
+| 完整性证据 | `aisp_hash.py`、清单 | 比对规范化后的程序数据和声明资源的摘要 | 证明程序原始字节、JSON Flow 节点顺序、背书、安全性或来源 |
 | 仓库卫生证据 | 文档检查、测试、clean-tree 检查 | 文档、链接、测试和已提交产物一致 | 外部信任或 runtime 行为 |
 
 ---
@@ -40,22 +44,27 @@ powershell -ExecutionPolicy Bypass -File scripts\release_check.ps1
 ```
 
 使用 `-IncludePytest` 可额外运行 pytest（须另行安装 pytest，`[dev]` 元数据仅声明
-jsonschema）。`-RequireClean` 增加最终 clean-tree 检查，但封装始终会运行
-`git diff --check`。禁止 Git 时，不得调用封装；只单独运行获准的非 Git
-检查，并记录完整发布门未运行。
+jsonschema）。`-RequireClean` 增加最终工作树检查。即使不加该参数，完整封装也会运行
+`git diff --check`。禁止 Git 时只运行获准的非 Git 检查，注明未运行完整发布门。
+`-PrivacyOnly` 模式不调用 Git，也不运行测试。
 
-下列共享参考命令不是封装/CI 的逐项展开。两者还检查 JSON 语法，封装额外扫描
-残留和私密路径，CI 检查的则是已提交空白，而非工作树 diff。
+下表归纳共享命令。CI 和本地封装在解析 JSON 前执行同一项源码隐私预检。
+可单独运行 `pwsh -NoProfile -File scripts/release_check.ps1 -PrivacyOnly`。
+两者都在测试和生成步骤后复查，覆盖被忽略的输出。子命令输出不公开。
+若有失败，私下重跑相应步骤。CI 检查提交中的空白，完整封装检查工作区差异。
 
-私密路径扫描仅检查 `.git` 之外小于 5 MB 文件中的选定通用路径/密钥标记，
-不是完整的密钥或个人数据检测器。扫描范围内的文件不可读时明确失败，而非静默跳过；
-可读的空文件合法。扫描器不内置针对个人账户名的拒绝列表。
+预检跳过仓库根目录的 Git 元数据，检查选定的名称、用户目录路径、私钥标记、
+含凭据的 HTTP(S) 网址、常见令牌和密码特征，以及生成残留。
+报错只说明类别，不回显输入。遇到链接、不可读文件、二进制迹象或大小达到 5 MiB 的文件
+会停止检查。可读空文件可通过内容检查。不按个人用户名设拒绝列表。预检无法识别所有敏感内容。
 
 被忽略的运行/进化缓存仍会使残留门失败。忽略规则不会清理已跟踪文件、历史或
 分发归档；分享前须另行检查实际 wheel/sdist 内容和脱敏证据。凭据轮换及任何
 历史清理均须另行授权维护。
 
-归档回归需要已声明的构建后端，覆盖旧 `*.egg-info/SOURCES.txt` 和真实 wheel/sdist
+归档回归核对两种包只将 `LICENSE` 和 `NOTICE` 声明为许可文件。测试放入名称
+近似的合成备份，检查构建工具会不会在常规源码过滤后又将备份自动加入。
+这项回归需要已声明的构建后端，覆盖旧 `*.egg-info/SOURCES.txt` 和真实 wheel/sdist
 内容。`MANIFEST.in` 排除选定私密模式；仅关闭 wheel 包数据并不能过滤 sdist。
 每个构建入口的实际输入均与重新注入的旧清单比较。两种格式均拒绝选定私密样本；
 公开数据对照文件保留在 sdist 中，不进入仅分发工具的 wheel。必要模块和许可证
@@ -97,11 +106,12 @@ python -B tools/check_doc_sync.py --root .
 python -B tools/check_markdown_links.py --root .
 git diff --check
 git diff --exit-code
+git diff --cached --exit-code
 git status --porcelain=v1 --untracked-files=all
 python -B -m unittest discover -s tests
 ```
 
-`git diff --exit-code` 检查已跟踪文件漂移。最终 clean-tree 检查中，`git status --porcelain=v1 --untracked-files=all` 必须没有任何输出；它同时覆盖已跟踪漂移和未跟踪生成物。
+`git diff --exit-code` 检查未暂存修改。另用 `git diff --cached --exit-code` 检查已暂存修改。最终检查要求 `git status --porcelain=v1 --untracked-files=all` 无输出，同时覆盖未跟踪文件。
 
 只有明确更新派生产物时才运行写入命令：
 
@@ -118,22 +128,23 @@ python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
 | 命令 | 产生的证据 | 预期发布结果 |
 |------|------------|--------------|
 | `powershell -ExecutionPolicy Bypass -File scripts\release_check.ps1` | 本地发布门封装，并额外执行残留、私密路径、禁用 AIAP 结构扫描 | 所有内置检查通过时 PASS；`-RequireClean` 仅在有意改动已提交后使用。 |
-| `python -B tools/aisp_validate.py examples/aisp` | 所有示例的静态 M/SE/EC 包校验 | PASS。纯静态运行中，使用 `enforced_by: tools` 的技能可能保留 `AISP_W_R6_TOOLS_CONDITIONAL`；除非提供 runtime/tool 证据，否则这是诚实 warning。 |
+| `python -B tools/aisp_validate.py examples/aisp` | 所有示例的静态 M/SE/EC 包校验 | PASS，股票与 Creator 示例合计四条警告。详见下方的警告处理说明。 |
 | `python -B tools/aisp_validate.py --json examples/aisp/yijing_aisp` | 低风险参考技能的机器可读静态校验输出 | 零 failure。 |
-| `python -B tools/aisp_validate.py --strict-tools --runtime-trace ... stock_analysis_aisp` | 股票示例的严格 R6/R7 证据消费 | 只有事件型 runtime trace 证据匹配该技能时才 PASS。 |
-| `python -B tools/aisp_validate.py --strict-tools --runtime-trace ... aisp_creator_evolution_aisp` | creator 示例的严格 R6 证据消费 | 只有事件型 runtime trace 证据匹配该技能时才 PASS。 |
-| `python -B tools/aisp_check_runtime_trace.py examples/aisp/stock_analysis_aisp ... hard-pass.json` | stock 的v1 有界形状及选定运行规则检查 | 仅代表已实现形状/规则检查通过，不是事件认证或完整运行期认证。 |
-| `python -B tools/aisp_check_runtime_trace.py examples/aisp/aisp_creator_evolution_aisp ... hard-pass.json` | creator 的v1 有界形状及选定运行规则检查 | 仅代表已实现形状/规则检查通过，不是事件认证或完整运行期认证。 |
+| `python -B tools/aisp_validate.py --strict-tools --runtime-trace ... stock_analysis_aisp` | 使用股票示例轨迹夹具严格检查 R6/R7 | PASS，保留一条 `AISP_W_M4_BROAD_TOOL` 警告。 |
+| `python -B tools/aisp_validate.py --strict-tools --runtime-trace ... aisp_creator_evolution_aisp` | Creator 的 R6/R7 覆盖夹具同时列出两条设计分支，单次真实运行只选一条。 | PASS，保留一条 `AISP_W_M4_BROAD_TOOL` 警告。 |
+| `python -B tools/aisp_check_runtime_trace.py examples/aisp/stock_analysis_aisp ... hard-pass.json` | 检查股票分析示例的 v1 轨迹结构和部分运行规则 | 通过只说明已实现的检查项满足要求，不能证明事件真实或执行器全面合规。 |
+| `python -B tools/aisp_check_runtime_trace.py examples/aisp/aisp_creator_evolution_aisp ... hard-pass.json` | 检查 Creator 的 v1 轨迹结构和部分运行规则 | 通过只说明已实现的检查项满足要求，不能证明事件真实或执行器全面合规。 |
 | `python -B tools/aisp_hash.py --json examples/aisp/yijing_aisp` | 可重算的包完整性 manifest | 输出确定性 hash；不是信任证明。 |
 | `python -B examples/aisp/aisp_list.py --check` | 发现索引一致性 | `aisp_list.json` 与文件夹一致时 PASS。 |
 | `python -B tools/aisp_readme.py examples --check-all` | 生成式单技能 README 一致性 | README 投影确定且最新时 PASS。 |
 | `python -B tools/aisp_skill_md.py examples --check-all` | 必需接口 M7 一致性 | 固定引导、派生头部、执行器配置与版本策略合法且为当前形式才 PASS。 |
-| `python -B tools/aisp_validate.py --strict-readme examples/aisp` | 发布 profile 下的 README 要求 | 不存在缺失、手写漂移或标记错误的 README 时 PASS。 |
+| `python -B tools/aisp_validate.py --strict-readme examples/aisp` | 发布时的 README 要求 | PASS，保留四条工具警告。技能 README 缺失、手写或与生成结果不符均会失败。 |
 | `python -B tools/aisp_validate_agent_skill_bridge.py examples/aisp --strict-readme` | 共享 M7，加头部/路径与原生包校验 | PASS 不认证执行器，也不证明执行完成。 |
 | `python -B tools/check_doc_sync.py --root .` | 命令引用同步、snapshot、workflow、ADR mirror 检查 | 文档和生成快照不漂移时 PASS。 |
 | `python -B tools/check_markdown_links.py --root .` | 本地 Markdown 链接和 heading anchor 解析 | 仓库内文档链接可解析时 PASS。 |
 | `git diff --check` | 空白和冲突标记卫生 | 无空白错误时 PASS。 |
-| `git diff --exit-code` | 已跟踪文件干净 | 只有所有已跟踪的有意改动已提交后才 PASS。 |
+| `git diff --exit-code` | 工作树与索引 | 已跟踪文件没有未暂存修改时 PASS。 |
+| `git diff --cached --exit-code` | 索引与 HEAD | 没有已暂存修改时 PASS。 |
 | `git status --porcelain=v1 --untracked-files=all` | 完整工作树干净，包含未跟踪文件 | 只有没有任何输出时才 PASS。 |
 | `python -B -m unittest discover -s tests` | 回归测试套件 | 工具行为和 fixtures 仍匹配预期时 PASS。 |
 
@@ -141,13 +152,14 @@ python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
 
 ## Warning 策略
 
-Warning 不是同一种信号：
+对当前示例做静态校验，无论是否启用 `--strict-readme`，股票和 Creator 各有两条警告，易经无警告。每组包括 `AISP_W_M4_BROAD_TOOL` 和 `AISP_W_R6_TOOLS_CONDITIONAL`。启用 `--strict-tools --runtime-trace` 并提供各自的 `hard-pass.json` 夹具后，R6 证据检查通过，M4 警告仍在。夹具通过不能证明真实执行器落实了权限限制。
 
 | Warning 类别 | 含义 | 发布处理 |
 |--------------|------|----------|
+| `AISP_W_M4_BROAD_TOOL` | 红线依赖的工具清单包含 `shell` 或 `code`，这类工具能执行清单所列工具之外的操作。 | 复核并尽量收窄实际权限，检查执行器能否阻止被禁止的操作。 |
 | `AISP_W_R6_TOOLS_CONDITIONAL` | 技能使用 `enforced_by: tools`，但当前检查是纯静态或缺少 hard evidence。 | 静态审查中可预期。严格发布门需要用事件型 runtime trace 或带 provenance 的 hard tool capability evidence 消解。 |
 | `AISP_W_R6_TOOLS_ATTESTED_NOT_VERIFIED` | hard-enforcement 声明缺少检查器所要求的事件/provenance 结构。 | 不得当作 proof；结构满足也不代表证据已获独立认证。 |
-| `AISP_W_M5_AMBIGUOUS_USE` | 字面量路径对应不同 scope 的资源；至少一项声明允许该操作，但目标仍不明确。若所有候选都禁止，SE3 直接失败。 | 审查运行期 scope 解析和门控，或使用不同路径；不合并权限，也不把 warning 当模式证明。 |
+| `AISP_E_M5_DUPLICATE_PATH` | 同一或不同作用域内存在规范化后重复的相对路径。旧报告可能出现 `AISP_W_M5_AMBIGUOUS_USE`。 | 权限相同也失败。打包前改名并更新引用。 |
 | M7 / 旧 EC7 接口失败 | 必需接口缺失、旧版、损坏或漂移。 | 核心失败，无 opt-out；旧版或被改过的接口须备份、删除后重新生成。执行器配置与版本策略格式通过不认证执行器。 |
 | EC8 generated README warnings | 非 strict 模式下，单技能 README 缺失、手写或漂移。 | 重新生成；或使用 strict release profile 让漂移失败。 |
 | Missing `execute_mode` warnings | 函数未显式声明 dispatch intent；runtime fallback inline。 | 兼容性 fallback 可接受，但发布级示例应显式声明 `inline` 或 `agent`。 |
@@ -155,7 +167,7 @@ Warning 不是同一种信号：
 
 `--warnings-fail` 让仍有 warning 的 CLI 返回非零；它不改写 warning 的严重度或代码，
 也不把仅有 warning 的报告中 `conformant: true` 改成合规失败。`--strict-tools` 检查
-R6 证据，`--strict-readme` 将 EC8 README 问题升为失败；两者都不消除 M5 歧义。
+R6 证据，`--strict-readme` 将 EC8 README 问题升为失败。两者都不允许重复路径。
 Creator 候选门保留非阻断的参考 warning，因此其通过本身不免除对这些 warning 的审查。
 多目标检查中，任一目标出现合规或输入失败即返回 1；否则，启用 `--warnings-fail`
 且任一目标有 warning 时返回 1。无论参数顺序如何，干净目标都不能抵消其它目标的
@@ -172,9 +184,10 @@ Creator 候选门保留非阻断的参考 warning，因此其通过本身不免�
 - 分清业务完成、断言未验证、预期拒绝/失败停止及委托代答。委托决策不证明“本人逐门确认”的验收要求已被实际覆盖。
 - 生成式 README 检查通过，只证明派生一致性，不证明信任。
 - M7/接口检查通过只证明引导未改、格式正确，不认证执行器或 Agent Skills 平台上的硬执行。
-- Hash 检查通过，只证明本地完整性，不证明背书。
-- Runtime trace 检查通过，只证明所提供 trace 记录的内容，且受 trace provenance 限制。
-- 外部信任仍来自 registry policy、签名、provenance、人工审查和 runtime 的真实 enforcement 行为。
+- [清单](registry-runtime-artifacts.md#registry-manifest)在计算摘要前会对 JSON 对象键排序。改变 JSON Flow 节点顺序可能改变入口，规范化摘要却保持相同。封存时另存 `aisp.aisop.json` 原始字节的 SHA-256，并核对预期入口。
+- 为随包分发的每份 `SKILL.md` 和最终归档包分别记录 SHA-256。清单不会自动覆盖启动文本、固定的版本策略或归档包的全部字节。用待分发的实际文件复核这些摘要。
+- 运行轨迹检查通过，结论仅限于记录中的声明。若只用轨迹做[严格工具检查](registry-runtime-artifacts.md#runtime-trace)，还要核对顶层的硬执行声明，以及同一次运行中覆盖整个工具许可清单的硬执行事件。
+- 信任还取决于注册表策略、签名、来源证明、人工审查和运行时的实际执行情况。
 
 ---
 

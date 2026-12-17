@@ -11,7 +11,7 @@ This README is a deterministic projection of `aisp.aisop.json`. The contract rem
 | Field | Value |
 | --- | --- |
 | Skill ID | `yijing_aisp` |
-| Version | `1.0.0` |
+| Version | `1.0.1` |
 | Protocol | `AISP V1.0.0` |
 | License | `Apache-2.0` |
 | Risk Level | `low` |
@@ -74,9 +74,9 @@ With an Agent Skills host:
 
 | Hash | Value | Meaning |
 | --- | --- | --- |
-| `program_sha256` | `885257839b4d4b733e95780fc036bd5b26eebca5d46ddf1d9686c52507de3038` | Canonical JSON hash of the complete two-message business program |
+| `program_sha256` | `ddb09d80e2ef0be1da2c0a216ce82a218ba4a93586c919cec4f8ec31b49d27a5` | Canonical JSON hash of the complete two-message business program |
 | `contract_sha256` | `d37e8a05a4efc2e7f72928eba3f9f6f9c889a395b123415baebe62511659a24d` | Recomputable hash of `user.content.aisp_contract` |
-| `resources_sha256` | `f5c18e30e1d11c52f816d954d5955213363c349df0a97c8feef8fbdda6fc7dac` | Recomputable hash of declared resource records |
+| `resources_sha256` | `72a1c8b799edc0fb504afd98e975d4b2049887c5d147899d6171438c38e8fa6b` | Recomputable hash of declared resource records |
 
 `package_sha256` belongs in an external registry/provenance artifact. Manifest 1.1 binds the complete program plus contract and declared-resource evidence, not every archive file or the SKILL.md executor configuration. Legacy 1.0 hashes did not bind the program body. Recompute with `tools/aisp_hash.py` at publication time.
 

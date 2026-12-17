@@ -1,25 +1,102 @@
-# Conformance Walkthrough
+# Conformance walkthrough
 
-AISP skills are checked against a conformance framework: **M1–M7** for skills, **R1–R7** for runtimes, plus the **SE** (security) and **EC** (ecosystem) extensions. This guide walks through checking a skill, reading the results, and fixing common violations. Static conformance is a pre-execution consistency gate, not proof that runtime enforcement or business behavior has been verified.
+[简体中文](conformance-walkthrough_CN.md)
 
----
+Start at the root of a reviewed AISP checkout with Python 3.11 or later. For a new skill, [generate its interface and README](first-aisp-skill.md) first. The reference validator checks package rules M1–M7 and selected security and ecosystem rules. Runtime requirements R1–R8 need separate evidence.
 
-## Overview
+## Read one result
 
-A conformant AISP skill is, above all, **a legal AISOP V1.0.0 program** (M1), then satisfies M2–M7, including the required generated compatibility interface. The rules live in the conformance standards:
+```bash
+python -B tools/aisp_validate.py --json examples/aisp/yijing_aisp
+```
 
-| Series | Source | Scope |
-|--------|--------|-------|
-| M1–M7 | `AISP_Standard.core` | Skill conformance (FAIL on violation) |
-| R1–R7 | `AISP_Standard.core` | Runtime conformance |
-| SE1–SE8, ST1–ST6 | `AISP_Standard.security` | Security + threat taxonomy |
-| EC1–EC8 | `AISP_Standard.ecosystem` | `aisp/` directory + lifecycle reuse + generated skill README |
+For this skill, expect `reports[0].id` to be `yijing_aisp`, `conformant` to be `true` and both `fail_count` and `warning_count` to be zero in that same report. The `results` array still contains informational entries. A `FAIL` blocks conformance. A `WARN` calls for review. With `--warnings-fail`, an otherwise conformant package with warnings exits 1 and retains its original report. `--strict-readme` makes missing or drifted generated skill documentation an error.
 
----
+Use the same validator on the JSON file, one package directory or its parent `aisp/`. A parent check also examines its README, discovery script and cached index. It never runs the script for you.
 
-## Running a Conformance Check
+## Follow a diagnosis to its source
 
-Use the zero-dependency reference validator for static checks:
+| Rule | Inspect | Repair |
+|---|---|---|
+| M1 | Original bytes, identity, exact entry, graph and steps | Use `AISP V1.0.0`, `Human_Sovereignty_and_Wellbeing`, `loading_mode: "node"` and the [exact sentence](first-aisp-skill.md). Even an extra space matters. Correct all language diagnostics too. |
+| M2 | Folder and file | Match the lowercase `id` ending in `_aisp` and use `aisp.aisop.json`. |
+| M3 | `user.content.aisp_contract` | Supply an object with `profile` exactly `aisp.skill.v1`, nonempty trigger and exclusion arrays, and real red lines. An exclusion wins even when invoked by name. |
+| M4 | Each `enforced_by` | Check mechanism, reachability and the expression or confirmation itself. Review every path to the effect. |
+| M5 | Every declared resource | Match spelling, file type, scope, mode and any declared SHA-256 of the original bytes. Shared paths are relative to `_shared/`. Keep remote addresses outside resource declarations. |
+| M6 | Trust claims | Remove self-asserted `trusted`, `verified` or `safe` flags. Obtain provenance independently. |
+| M7 | Required `SKILL.md` | Check the derived header, ordered fixed body, five command strings and frozen version policy. Preserve and review old or altered files before rebuilding. |
+
+The validator checks AISP identity by default. It validates the AISOP language using an in-memory copy with only the entry replaced by `RUN aisop.main`. It keeps the original AISP errors and the language checker's codes, severity and locations. Never save or run that adapted copy. All graph targets must resolve within this file.
+
+### Example — a real binding
+
+In `yijing_aisp`, `interpret.step4:sys.assert` points to the complete call checking `reading.disclaimer` against the required text. A step binding must name a reachable function and an existing numeric step such as `step4`. Only a whole `sys.assert` or `sys.io.confirm` call can be bound this way. A bound assertion takes a quoted, parseable expression containing a variable reference. A literal alone fails. Reachability does not prove the step ran on every path. Compare the end of the reading the user actually sees. If the host appends run records, check them separately from the reading. For the default executor, verify SoulRun `>=1.0.4` using the [first run guide](run-your-first-skill.md).
+
+An `aisop.main` binding establishes that the main graph exists. Review whether the graph implements the rule. A `tools` binding requires a nonempty restricted list. For example, `filesystem` covers file reads and writes. Check the executor's effective permissions independently. Static runs can report `AISP_W_R6_TOOLS_CONDITIONAL`. When `--strict-tools` relies on a trace alone, the trace needs both a top-level `tool_enforcement: "hard"` declaration and matching hard enforcement events for every declared tool in the same run. The example traces below are fixtures for evidence checks. Their origin is not authenticated by the validator.
+
+## Change executors with the same skill
+
+Compare `valid_package` and `adapter_explicit` in `tests/conformance/cases.json`. Each case maps file paths to SHA-256 keys in `files`. Look up each key in the top-level `texts` object to get the file contents. The programs and READMEs match byte for byte. Only `SKILL.md` differs. The second bootstrap uses the following `system.content.params`. These names and commands are offline fixtures. Do not install or run them.
+
+```json
+{
+  "executor": "local-adapter",
+  "executor_version": "adapter --version",
+  "executor_command": "adapter --program \"<the folder of this SKILL.md>/aisp.aisop.json\"",
+  "executor_install": "adapter-install --local",
+  "executor_help": "adapter --help",
+  "executor_version_policy": {
+    "requirement": ">=1.2.3",
+    "source": "explicit"
+  }
+}
+```
+
+On a copy, edit only the five strings and the explicit version policy. Preserve key order, placeholders, fixed text and the business contract. Review the commands and their origin before using an actual adapter. Run `aisp_skill_md.py --check` on the copy, then rebuild with `--write` and compare the files. Expect `AISP_W_M7_SKILL_MD_EXECUTOR` for a valid third-party configuration.
+
+Keep the third-party source set to `explicit`. With that policy, `--write --refresh-executor-version` preserves the requirement without querying the default provider. In `adapter_policy`, only the source changes to `latest_stable`. The same lower bound now fails with `AISP_E_M7_SKILL_MD_VERSION` because a third-party executor requires an explicit policy. Mixing in a default help command, using a noncanonical header escape or editing fixed text must also fail. Keep the original on failure. Never fall back to the default executor.
+
+The offline comparison below checks files and diagnostics. For actual execution, compare final delivery and write counts for the same request, including no answer, refusal, Stop, missing capability and unavailable installation.
+
+## Check folder names after installation
+
+An installer may use the `name` in `SKILL.md` as the folder name. AISP requires the folder to match `system.content.id` exactly, including the `_aisp` suffix. Discovery by suffix can miss renamed packages. When validating a parent, the reference validator flags a visible direct child with an AISP entry but no suffix (excluding the shared directory and symbolic links). It does not index that child. Check each installed directory directly to compare the declared ID and its folder.
+
+In an offline test in a temporary Windows project, the Gemini CLI 0.51.0 workspace installer preserved all 64 files and discovery found all three skills. The installer renamed each folder. All three failed M2 because the folder no longer matched the program ID. They also failed M7 because the validator could not derive the expected interface from that folder and ID (`AISP_E_M7_SKILL_MD_INPUT`). The `SKILL.md` files were unchanged.
+
+| Package folder and program ID | Installed folder | Byte-identical files |
+|---|---|---:|
+| `yijing_aisp` | `yijing` | 5 |
+| `stock_analysis_aisp` | `stock-analysis` | 7 |
+| `aisp_creator_evolution_aisp` | `aisp-creator-evolution` | 52 |
+
+If a folder was renamed, copy the complete package into a fresh directory named after its original ID. Stop if the destination exists. Keep the ID and `SKILL.md` unchanged. Compare relative paths and file digests, then run `python -B tools/aisp_validate.py --strict-readme <skill-directory>` for each copy. All three copies passed in this test. Model execution, other installation modes and other versions remain unverified.
+
+## Compare two validators offline
+
+From the root of the repository or the unpacked tools source distribution, run the reference suite. The installed wheel omits the test cases.
+
+```shell
+python -B -m unittest discover -s tests -p test_conformance.py
+```
+
+Expect `Ran 4 tests` and `OK`. The four tests cover 84 package inputs and 23 trace cases. Use `tests/conformance/README.md` to repeat the comparisons in another implementation. In `duplicate_scope` the trace warns because one tool is mentioned twice and the other is missing. Strict tool checking fails. In `separate_complete` the same trace still warns, but a separate capabilities document covers both tools and strict checking passes. No skill runs during these checks.
+
+## Verify a run separately
+
+| Runtime rule | Evidence to collect |
+|---|---|
+| R1–R2 | Required nodes, actual assertion and approval results, plus failures following declared error routes. |
+| R3–R4 | Exact entry and complete unchanged contract delivered to every working model context before its first step and available at final composition. A malformed AISP entry must fail explicitly. |
+| R5–R6 | Trust decision for unfamiliar material and actual limits on tools. Prefer the index before executing discovery code. |
+| R7 | Dispatch follows the function's `execute_mode`. Omission means `inline` with a warning. `agent` needs an independent sub-agent. A graph-node field cannot change the mode. |
+| R8 | Record the terminal state and delivery separately. Stop begins no further steps. Distinguish an unhandled rejection, timeout, error and exhausted limit. Account for effects already started. |
+
+## Repository checks
+
+Use a reviewed checkout. For the full test suite, prepare `jsonschema>=4` for schema checks and `setuptools>=84.1.0` for archive checks. Inspect skipped tests. The static commands do not install dependencies or execute the skills. Review the discovery script before running it.
+
+The parent catalog should report `0 fail, 4 warn`. Stock analysis and Creator each have a broad-tool warning and a conditional enforcement warning. With the supplied strict trace fixtures, only the broad-tool warning remains for each. See the [release evidence matrix](../reference/release-evidence-matrix.md) for the scope of each check.
 
 ```bash
 python -B tools/aisp_validate.py examples/aisp
@@ -42,11 +119,9 @@ git status --porcelain=v1 --untracked-files=all
 python -B -m unittest discover -s tests
 ```
 
-`git diff --exit-code` catches tracked file drift. `git status --porcelain=v1 --untracked-files=all` must print nothing for the final clean-tree check; it catches both tracked drift and untracked generated artifacts.
+After the tests, recheck repository status. `git diff --exit-code` detects unstaged tracked changes. A clean checkout also needs empty output from `git status --porcelain=v1 --untracked-files=all`.
 
-For command-by-command evidence levels, expected warning handling, and trust boundaries, use the [Release Evidence Matrix](../reference/release-evidence-matrix.md). In static-only runs, `AISP_W_R6_TOOLS_CONDITIONAL` is an expected honesty signal for `enforced_by: tools`; it is resolved only by event-backed runtime trace evidence or provenance-bearing hard tool capability evidence.
-
-Regenerate derived files only when you intentionally update them:
+The commands below **write files**. Use them only for an intentional source revision after reviewing the Yijing source and its frozen settings. Inspect the changes and repeat the checks.
 
 ```bash
 python -B examples/aisp/aisp_list.py --json
@@ -54,101 +129,6 @@ python -B tools/aisp_readme.py examples/aisp/yijing_aisp --write
 python -B tools/aisp_skill_md.py examples/aisp/yijing_aisp --write
 ```
 
-The validator covers M1-M7 and static SE/EC. Runtime traces are checked with `aisp_check_runtime_trace.py`; `--strict-tools` rejects bare hard attestations and requires the existing event/provenance evidence. `aisp_hash.py` computes publication hashes, not trust. README checks prove derivation consistency. The required generated SKILL.md is checked by the same read-only M7 function in core and bridge validation: existence, derived header and exact bootstrap with five valid launch strings plus the frozen version policy. Missing/legacy/drifted interfaces FAIL, no opt-out. Format success does not certify an executor, safety, trust or completion. Execution MUST use a conforming executor, SoulRun by default, never host self-execution.
-
-### Step 1: Confirm it is a legal AISOP program (M1)
-
-Parse `aisp.aisop.json`. It MUST be a 2-message array; `data[0].content` MUST have `protocol == "AISP V1.0.0"`, `loading_mode == "node"`, plus `axiom_0` / `id` / `name` / `version` / `flow_format`; `data[1].content` MUST have `instruction` / `aisop.main` / `functions`. Each function needs a string-valued numeric `stepN`; explicit `execute_mode` is `inline` or `agent`, with omitted values falling back to inline and warning. `license` SHOULD be present.
-
-### Step 2: Check the package rules (M2–M7)
-
-| Rule | Check |
-|------|-------|
-| **M2** | Folder name == `id`, ends with `_aisp`; file named `aisp.aisop.json` |
-| **M3** | `user.content.aisp_contract` is a real object; `profile` has versioned form `aisp.skill.v<major>`; has `invocation` + `non_negotiable` |
-| **M4** | Every `non_negotiable.enforced_by` points to a mechanism that exists |
-| **M5** | Each `resources[].path` is relative, no `../`; `mode` in the enum; scripts have `requires_tools` |
-| **M6** | No self-declared trust (`trusted` / `verified` / `safe`) |
-| **M7** | Required same-folder SKILL.md, derived header and fixed executor bootstrap; only five valid launch strings plus the frozen version policy may vary |
-
-### Step 3: Verify the red-line bindings (M4 in detail)
-
-For each `enforced_by`:
-
-- `<node>.stepN:<mechanism>` → `functions[node][stepN]` exists as a numeric execution step **and** begins with that mechanism.
-- `aisop.main` → the required node/branch exists in the graph.
-- `tools` → `tools` is restricted (and note: hard only if the runtime enforces tool permissions).
-
-### Step 4: Apply security + ecosystem extensions
-
-Check the static SE/EC coverage and separately assess runtime-only requirements: SE1-SE8 cover path confinement, remote gate, mode gating, least authority, discovery-script safety, no self-trust, confirm invariant and read-only execution; EC1-EC8 cover the directory/index, shared scope, provenance, generation, evolution, the EC7-to-M7 required-interface mapping and generated README. The static validator does not execute every security rule.
-
----
-
-## A Worked Example: `yijing_aisp`
-
-| Rule | Result | Why |
-|------|:------:|-----|
-| M1 | PASS | 2-message array; `protocol: AISP V1.0.0`; `license: Apache-2.0`; `aisop.main` present |
-| M2 | PASS | folder `yijing_aisp/` == id, ends `_aisp`; file `aisp.aisop.json` |
-| M3 | PASS | `aisp_contract` is a real object in the user message; `profile: aisp.skill.v1`; has `invocation` + `non_negotiable` |
-| M4 | PASS | `aisop.main` orders cast→interpret; `interpret.step1:sys.assert` exists; `interpret.step4:sys.assert` exists |
-| M5 | PASS | `data/hexagrams.json`, `data/interpretation_guide.md` — relative, declared, `read_only` |
-| M6 | PASS | no self-declared trust |
-| M7 | PASS | generated interface matches the skill, executor configuration and fixed bootstrap |
-
-A clean skill produces all-PASS for M1–M7.
-
-M4 only checks the binding's existence and mechanism prefix. It does not evaluate the assertion or prove that its condition captures the rule. The current disclaimer example compares exact declared wording, rather than mere presence. This still needs actual runtime evaluation; unsupported expressions or runtime-accepted unverified results must remain visible, even if execution completes.
-
----
-
-## Common Violations and Fixes
-
-### M4 Violation: Phantom enforcement
-
-**Problem.** A `non_negotiable` declares `enforced_by: "interpret.step9:sys.assert"`, but `interpret` has no `step9`.
-
-**Impact.** A claimed hard guarantee that does not exist — the worst kind of failure, because it looks safe.
-
-**Fix.** Repair the binding and implement the intended check in a real, runtime-supported step, then verify its positive and failure behavior. Do not remove or weaken the red line merely to pass validation. A deliberate contract change requires separate human review and authorization.
-
-### M5 Violation: Path escape
-
-**Problem.** A resource `path` is `../secrets.json`.
-
-**Impact.** The skill reaches outside its folder — a resource-escape threat (ST4).
-
-**Fix.** Confine the path to the skill folder, or move the file to `_shared/` and set `scope: "shared"`.
-
-### M6 Violation: Self-declared trust
-
-**Problem.** The contract carries `"verified": true`.
-
-**Impact.** A consumer might lower its guard based on the skill's own claim (ST6).
-
-**Fix.** Remove the flag. Trust and provenance are judged by the registry / scanner / user, never self-declared.
-
-### M2 Violation: Bad suffix
-
-**Problem.** The folder is named `yijing/` (no `_aisp`).
-
-**Impact.** The discovery glob `*_aisp/aisp.aisop.json` will not find it.
-
-**Fix.** Rename the folder to `yijing_aisp/` and set `id` to match.
-
----
-
-## Summary
-
-Check conformance in priority order:
-
-1. **Legal first** — is it a valid AISOP program (M1)?
-2. **Bindings second** — does every red line point to a real mechanism (M4)?
-3. **Safety third** — paths confined, no self-trust, confirm not bypassed (M5 / M6 / SE7).
-
-Hard guarantees require actual runtime enforcement of the bound mechanism: `sys.*`, graph topology, or genuinely restricted tools. A static binding or a self-reported trace does not prove that enforcement occurred. For the interface, apply one version decision: matching versions run directly; proven absence/mismatch prompts for installation, followed by a matching recheck. Probe errors stop.
-
----
+A hash records content. A trace can describe an event. Verify provenance, actual enforcement and the delivered result before relying on either.
 
 > Align Axiom 0: Human Sovereignty and Wellbeing. AISP — AI Skill Protocol V1.0.0. www.aisp.dev

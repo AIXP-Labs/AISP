@@ -4,6 +4,20 @@ The authoritative changelog is maintained in the repository root: [CHANGELOG.md]
 
 This documentation-site page is intentionally short. It points readers to the source of truth instead of duplicating release notes that can drift.
 
+## V1.0.0 — Released 2026-12-17
+
+AISP V1.0.0 was officially released on December 17, 2026. This release incorporates the revisions to the first public specification published on June 19, 2026.
+
+The bundled interfaces and Appendix G use `soulrun>=1.0.4`. The protocol remains AISP V1.0.0 with profile `aisp.skill.v1`. The [specification map](specification.md) separates protocol rules from the native JSON schemas and service definitions. Static tools remain independent of the optional executor. Review [installation and verification](guides/run-your-first-skill.md) and [policy migration](topics/interoperability-with-agent-skills.md) before updating an existing skill. To preserve an existing valid requirement, use the same options for preview and write, omitting both version selection and refresh. Changes to declared documentation also affect the [generated README](reference/generated-readme.md).
+
+## V1.0.0 — Revised 2026-12-14
+
+This dated revision retains `aisp.skill.v1`. The [migration notes](https://github.com/AIXP-Labs/AISP/blob/main/CHANGELOG.md) distinguish rejected packages, warnings and files that need regeneration. The checker validates the original AISP entry and uses a separate in-memory copy for standalone AISOP checks. It also checks binding references, resources, discovery metadata and the generated `SKILL.md`.
+
+Stock analysis 2.0.0 accepts only the fictional EXMP sample. I Ching 1.0.1 stops if a key or name is missing. Creator 1.1.0 adds file-by-file review and a separate revision request. Replacing an existing package still requires its own approval. Runtime support needs independent evidence for the tested version. [ADR-007](adrs/adr-007-v1-conformance-and-migration.md) records the decision. The [AISP maintainers](https://github.com/AIXP-Labs/AISP/blob/main/GOVERNANCE.md#decision-process) decide normative changes, versions and release timing.
+
+The entries below describe earlier revisions. Their example versions and tool digests apply only to the revisions that recorded them.
+
 ## V1.0.0 — 2026-11-14 revision
 
 The fixed SKILL.md bootstrap now prohibits substitute answers when execution is unavailable, requires user-message files to stay inside the working folder, and rechecks the executor after a failed installation or upgrade. In every environment, an executor that does not satisfy the frozen version policy must not run the skill, even if an older installation still works.
@@ -20,15 +34,11 @@ The V1.0.0 protocol marker deliberately stays unchanged, but old/new conformance
 
 The root CHANGELOG records migration details and the reference tool digests for this revision; this page deliberately does not mirror those hashes or maintain another cross-repository status ledger. Format checks, replay fixtures and local engineering regressions do not certify runtime enforcement, all host workflows, or publication readiness. Apply the [release evidence requirements](reference/release-evidence-matrix.md).
 
-## Historical Release
+## V1.0.0 — Initial Specification 2026-06-19
 
-| Version | Date | Summary |
-|---------|------|---------|
-| [1.0.0](https://github.com/AIXP-Labs/AISP/blob/main/CHANGELOG.md#100--2026-06-19) | 2026-06-19 | First public AISP V1.0.0 specification: skill-package structure, Axiom 0, real-object `aisp_contract`, `enforced_by` binding, conformance standards, schemas, reference tools, examples, generated per-skill README and `SKILL.md` projections, runtime trace evidence, default-but-core-optional bridge validation, and a [release evidence matrix](reference/release-evidence-matrix.md) for publication checks. |
+The [first public specification of AISP V1.0.0](https://github.com/AIXP-Labs/AISP/blob/main/CHANGELOG.md#v100--initial-specification-2026-06-19) defined the skill package structure, Axiom 0, the `aisp_contract` object, `enforced_by` bindings and conformance standards. It included schemas, reference tools, examples, generated per-skill README and `SKILL.md` files, runtime trace evidence and a [release evidence matrix](reference/release-evidence-matrix.md).
 
-For detailed additions, security notes, and honest boundaries, read the root [CHANGELOG.md](https://github.com/AIXP-Labs/AISP/blob/main/CHANGELOG.md).
-
-The historical optional-interface behavior in that release is superseded by this revision's mandatory M7 interface; it is not the current authoring rule.
+The June specification enabled bridge validation by default but allowed core-only packages to omit `SKILL.md`. The December release requires the generated `SKILL.md` under M7.
 
 ---
 

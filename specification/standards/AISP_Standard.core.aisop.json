@@ -6,11 +6,11 @@
       "axiom_0": "Human_Sovereignty_and_Wellbeing",
       "flow_format": "mermaid",
       "template_version": "1.0.0",
-      "last_verified_date": "2026-06-19",
+      "last_verified_date": "2026-12-14",
       "spec_version_pinned": {
         "aisop": "AISOP V1.0.0 — execution language (.aisop.json, sys.* family); AISP's only base",
         "agent_skills": "Agent Skills Specification (agentskills.io) - complementary; required generated same-folder SKILL.md compatibility interface (M7)",
-        "policy_as_prompt": "Policy-as-Prompt (arXiv 2509.23994) — NL rules are soft; only sys.* is hard",
+        "policy_as_prompt": "Policy-as-Prompt (arXiv 2509.23994). Natural-language rules require independent enforcement.",
         "skill_md_supply_chain": "Under the Hood of SKILL.md: Semantic Supply-chain Attacks (arXiv 2605.11418)"
       },
       "health_check": "If today > last_verified_date + 180 days, emit STANDARD_STALE warning.",
@@ -23,11 +23,11 @@
         "L1": "Output helpfully in User's exact language and script variant",
         "output": "L1"
       },
-      "description": "Core conformance reference for AISP skills. Defines M1-M7 (skill conformance) and R1-R7 (runtime conformance), the aisp_contract schema, the enforced_by grammar, the two-tier model (Tier A execution / Tier S contract), and the discovery contract. Loadable extensions (security, ecosystem) provide additional checks. An AISP skill is first a legal AISOP V1.0.0 program; this standard adds the skill-package conformance layer on top. Not an executable flow.",
+      "description": "M1-M7 skill checks and R1-R8 runtime requirements. The AISP contract, bindings, two tiers and discovery model build on AISOP V1.0.0 with the entry rule in §4.3. This file is a reference module. The skill_path parameter names the <id>/ skill folder (aisp/<id>/ in a collection) to check.",
       "fractal_exempt": "Standard library reference module — no executable flow graph.",
       "tools": [],
       "params": {
-        "skill_path": "string|null, default: null, Path to the aisp/<id>_aisp/ skill folder to check."
+        "skill_path": "string"
       },
       "aisp_governance_params": {
         "description": "AISP governance parameters for all conformant skills.",
@@ -35,11 +35,11 @@
           "protocol": "AISP V1.0.0 — declared in system.content; the file is still structurally an AISOP V1.0.0 program",
           "axiom_0": "Human_Sovereignty_and_Wellbeing",
           "license": "Apache-2.0 (default, SHOULD)",
-          "profile": "aisp.skill.v1 (in user.content.aisp_contract; detected by the aisp.skill. prefix)"
+          "profile": "Exactly aisp.skill.v1 in user.content.aisp_contract"
         },
         "enforcement": "Every aisp.aisop.json MUST declare protocol = 'AISP V1.0.0' and contain user.content.aisp_contract. The skill folder name MUST equal id and end with _aisp.",
         "open_world_dependency": {
-          "description": "AISP relies on AISOP's open-world validation. R4: the underlying AISOP runtime MUST tolerate unknown keys (aisp_contract, license) and MUST NOT gate on the protocol value. Closed-world validators that reject unknown keys, or that hard-check protocol == 'AISOP V1.0.0', will reject AISP files (a declared dependency, not a defect).",
+          "description": "AISP runtimes must accept the additional members in both message contents, validate the declared AISP identity, and retain the original contract and entry. Check the AISOP language in a separate copy per §4.3.",
           "spec_ref": "AISP_Protocol.md §4.2 R4, §24"
         },
         "two_tiers": {
@@ -53,34 +53,34 @@
         "description": "M1-M7: machine-verifiable skill conformance rules. A conformant AISP skill satisfies all M rules.",
         "rules": {
           "M1": {
-            "name": "Legal AISOP Program",
-            "check": "The skill file is structurally a legal AISOP V1.0.0 program: a 2-message array; required fields protocol/axiom_0/id/name/version/flow_format/loading_mode present; user.content has instruction/aisop/functions; aisop.main exists. The protocol field MUST declare 'AISP V1.0.0'. For AISP skills, loading_mode MUST be exactly 'node'. license SHOULD be present (default 'Apache-2.0'). Each function MUST contain at least one string-valued numeric execution step (step1, step2, ...); metadata keys such as step_note do not count. Function execute_mode declarations are statically checked: missing values fall back inline with a warning, explicit values MUST be inline or agent, and non-agent nodes with more than 10 numeric stepN execution steps SHOULD be reviewed for agent dispatch. The 10-step threshold is a review heuristic, not a restriction on using agent for shorter high-isolation or high-impact nodes.",
+            "name": "AISP identity and standalone AISOP program",
+            "check": "The two messages MUST form a standalone AISOP V1.0.0 program under the entry substitution in §4.3. Required `system.content` fields are `protocol` (exactly `AISP V1.0.0`), `axiom_0` (§0), `id`, `name`, `version`, `flow_format` and `loading_mode` (exactly `node`). `license` SHOULD be present. The decoded `user.content.instruction` MUST equal the following sentence, with no leading or trailing characters. STRICTLY OBEY aisp_contract; its non_negotiable rules are inviolable; then RUN aisop.main",
             "severity": "FAIL",
-            "how_to_verify": "Parse aisp.aisop.json. Reject JSON null and every non-array top-level value; a JSON read error is not a successful empty report. Assert data is a 2-element array. Assert data[0].content has protocol == 'AISP V1.0.0', axiom_0, id, name, version, flow_format, and loading_mode == 'node'; flow_format is mermaid, jsonflow or hybrid. When summary/description/license/system_prompt are present they are strings; params is an object when present, tools is an array of non-blank strings when present, and user.content.user_input is a string when present. Omitted tools and empty arrays remain allowed unless a separate red-line binding requires an allow-list. These type checks do not add required fields, restrict parameter-value extensions, certify license identifiers or prove prompt semantics. Assert data[1].content has instruction, aisop.main, functions. Warn only for an omitted license or a blank license string; a non-string license fails its type check instead. If on_error is present, require an object mapping error types to existing function names; static target existence does not prove runtime dispatch or every graph context. For each function, fail if it has no numeric stepN field or any numeric stepN value is not a string; warn when execute_mode is omitted, fail if explicit execute_mode is not inline or agent, and warn when a non-agent function has more than 10 numeric stepN execution steps. Do not warn merely because a shorter node is agent; short nodes may be agent when isolation, source gathering, generation, validation, or decision impact justifies it."
+            "how_to_verify": "Validate the original bytes under AISOP §1 before making any substitution. Reject malformed UTF-8, duplicate keys, trailing data, unpaired surrogates, non-finite numbers and decoded magnitudes above 2⁵³−1, including fractional or exponential forms. Apply §17 as well. Check the original AISP identity first. In a separate in-memory copy, replace **only** `user.content.instruction` with `RUN aisop.main` for standalone AISOP validation. Retain all original errors. Where the structure permits, perform this language check even if the entry is wrong. The copy MUST NOT be saved or executed. All graph targets MUST resolve in the same file. Preserve the language checker's error and warning levels, codes, locations and relative order. Do not enable an optional strict call profile implicitly. An ordinary AISOP entry check rejects the original AISP sentence. That result alone does not determine AISP conformance. On a complete graph the reference checker warns about unreachable nodes, no terminal and work nodes without a function. Terminals, delegates and subgraph calls need no such warning. Partial parsing cannot establish these findings. When present, `system.content.summary`, `description`, `license`, `system_prompt` and `user.content.user_input` MUST be strings. `system.content.params` is an object of AISOP type declarations (§13.2). `tools` is an array of non-blank strings. It may be absent or empty unless a binding requires a restricted list. A missing or blank license warrants a warning. Its presence does not certify the license. Function execute_mode defaults to inline. An explicit value must be inline or agent. Check error routing under §15."
           },
           "M2": {
             "name": "Folder, File Name, and _aisp Suffix",
-            "check": "The skill lives at aisp/<id>/aisp.aisop.json; <id> == the folder name and ends with '_aisp'.",
+            "check": "The entry is <id>/aisp.aisop.json. The folder name equals the skill ID and ends in '_aisp'. A registered skill belongs under aisp/.",
             "severity": "FAIL",
-            "how_to_verify": "Assert the file name is exactly 'aisp.aisop.json'. Assert the parent folder name equals system.content.id. Assert the folder name matches /^[a-z0-9_]+_aisp$/."
+            "how_to_verify": "Require the exact filename aisp.aisop.json. Check that system.content.id matches /^[a-z0-9_]+_aisp$/ and equals the folder name. For registration, also verify placement in the collection. A standalone check does not establish placement."
           },
           "M3": {
             "name": "aisp_contract Present (Real Object, User Message)",
-            "check": "user.content.aisp_contract is a real JSON object (not a string); its profile matches the versioned form aisp.skill.v<major>; it contains invocation and non_negotiable.",
+            "check": "`user.content.aisp_contract` MUST be an object with `profile` exactly `aisp.skill.v1` and with `invocation` and `non_negotiable` (§8).",
             "severity": "FAIL",
-            "how_to_verify": "Assert isinstance(data[1].content.aisp_contract, object). Assert profile matches ^aisp\\.skill\\.v[0-9]+$ (currently aisp.skill.v1); prefix recognition alone is not conformance. Assert invocation and non_negotiable are present. FAIL if the contract is a JSON-in-string or lives in system_prompt."
+            "how_to_verify": "Require the exact profile aisp.skill.v1 and a contract object in the user message. Require nonempty string arrays for when_to_use and when_not_to_use. Default the invocation mode to auto_or_manual. Follow §9 for all four modes and exclusions."
           },
           "M4": {
             "name": "enforced_by Points to a Real Mechanism",
             "check": "Every non_negotiable[].enforced_by points to a mechanism that actually exists in the skill, per the enforced_by grammar.",
             "severity": "FAIL",
-            "how_to_verify": "For each enforced_by: if of the form '<node>.stepN:<mechanism>', assert stepN is a numeric execution step, functions[node][stepN] exists, and begins with that mechanism. Metadata fields such as step_note do not satisfy enforced_by. If 'aisop.main', assert the required node/branch exists in the graph. If 'tools', assert tools is restricted (and note it is hard only when the runtime enforces tool permissions)."
+            "how_to_verify": "For a step binding the function MUST be reachable from the start of `aisop.main`. Trace ordinary and branch edges, error edges, applicable `on_error` targets, in-file subgraphs invoked by `RUN`, graph labels or delegation, and the iterator of a reachable `map`. A `wait_for` relationship does not execute its target. Reject a proven unreachable binding. Report incomplete analysis without claiming reachability. The first argument of a bound assertion MUST be a quoted expression that parses under AISOP §6.11 and contains a variable reference. A name inside a literal does not count. For a `tools` binding, `filesystem` covers `sys.io.read` and `sys.io.write`, `shell` covers `sys.run`, `sys.run.bg` and `sys.run.timeout`, and `code` covers `sys.code.exec`. Reject a statically identifiable call in these groups if its name is absent from the list. Other tool names denote the corresponding host tools. Other system calls need no group name under this rule. A checker SHOULD warn about broad `shell` or `code` access. A reachable step need not run on every path. A syntactically valid expression can be vacuous. A rule about delivered content SHOULD check it after its last possible change. Verify the final delivery independently when the executor renders it again."
           },
           "M5": {
             "name": "Resource Path Safety",
-            "check": "Each resources[].path is relative, confined to the skill folder or _shared/ (scope:shared), with no '../' escape. mode is one of read_only|execute_only|read_and_execute. Scripts declare requires_tools.",
+            "check": "Each declared resource MUST exist as a regular file under the declared root with the exact spelling, in every mode. Within one skill, two resources MUST NOT declare the same normalized relative path, whatever their scopes or modes. For comparison, treat backslashes as slashes, collapse repeated separators and remove single-dot segments. Preserve case and dotfiles. Reject parent segments before comparison. Apply §17 separately to distinct paths that resolve to one file. A remote address is not a resource path. A checker MUST verify each supplied `sha256` against the original file bytes. The executor MUST repeat the resource checks before use. Distribution through a registry SHOULD include digests. For standalone distribution, copy shared files into the skill, set their scope to `skill` and update paths, references and digests.",
             "severity": "FAIL",
-            "how_to_verify": "For each resource: assert path is relative and does not contain '..'. Assert mode in the enum. If kind == 'script', warn if requires_tools is absent. Warn for any file in the folder not declared in resources."
+            "how_to_verify": "Check the file and its original bytes in every mode (read_only, execute_only, read_and_execute). Reject escapes, duplicate normalized paths within or across scopes or conflicting permissions on the same file. Warn for undeclared package files and scripts missing requires_tools."
           },
           "M6": {
             "name": "No Self-Declared Trust",
@@ -92,12 +92,12 @@
             "name": "Required Generated Agent Skills Compatibility Interface",
             "check": "Every skill MUST contain same-folder SKILL.md. Its name, description and outer license MUST match skill-derived values; its metadata and fixed executor-only bootstrap MUST match the generator. params contains exactly five non-empty launch strings and executor_version_policy, an object with requirement (>=X.Y.Z or ==X.Y.Z) and source (explicit or latest_stable; the latter uses >=). No extra or duplicate keys. Missing, legacy, malformed or drifted interfaces FAIL. EC7 is the legacy mapping, not an opt-out. The internal run_with_executor_aisp bootstrap is not a separately distributed skill.",
             "severity": "FAIL",
-            "how_to_verify": "Core and bridge validators call the same read-only tools/aisp_skill_md.py validate_skill_md function, which does not call core validation, execute commands, install or use the network. Normalize BOM/newlines, compare the derived header and fixed body, and parse only the five launch strings and version policy as variable. Check success proves unchanged bootstrap and valid format, not executor certification, safety, trust or completed execution. Older generated or edited interfaces are not migrated: back up, delete and regenerate; checks never migrate or repair."
+            "how_to_verify": "Check §20 and Appendix G without execution or network access. Compare decoded UTF-8 after removing at most one initial BOM, mapping CRLF/CR to LF and reducing final newlines to one LF. Derive the header and apply the full description checks before truncating. Validate launch commands and frozen policy together. Warn for a valid third-party adapter. Older interfaces require deliberate regeneration. A matching file cannot certify its executor."
           }
         }
       },
       "runtime_conformance": {
-        "description": "R1-R7: runtime conformance rules. Execution MUST use an available conforming AISP/AISOP executor; SoulRun is the default, not a vendor requirement. Hosts MUST NOT bypass the executor to execute or continue the business program; executor-mediated reads and user-requested review are allowed. Before installation, user consent and version interpretation depend on the host. The bootstrap requires a verified matching frozen package-version constraint, direct execution when satisfied, consent for installation/upgrade/downgrade and matching post-install recheck; unknown versions stop. In any environment, sandboxed or not, an executor that does not satisfy the frozen policy MUST NOT be used to run the skill, even if an older installed version still works. Static policy format and command exit 0 certify neither true compatibility nor completion. No runtime latest lookup is required. The default scope supports one active session, including waiting gates. Runtime behavior is checked against a runtime, not a static skill file.",
+        "description": "R1-R8: runtime conformance rules. Execution MUST use an available conforming AISP/AISOP executor; SoulRun is the default, not a vendor requirement. Hosts MUST NOT bypass the executor to execute or continue the business program; executor-mediated reads and user-requested review are allowed. Before installation, user consent and version interpretation depend on the host. The bootstrap requires a verified matching frozen package-version constraint, direct execution when satisfied, consent for installation/upgrade/downgrade and matching post-install recheck; unknown versions stop. In any environment, sandboxed or not, an executor that does not satisfy the frozen policy MUST NOT be used to run the skill, even if an older installed version still works. Static policy format and command exit 0 certify neither true compatibility nor completion. No runtime latest lookup is required. The default scope supports one active session, including waiting gates. Runtime behavior is checked against a runtime, not a static skill file.",
         "rules": {
           "R1": {
             "name": "Read Contract; Do Not Skip Required Nodes",
@@ -106,17 +106,17 @@
           },
           "R2": {
             "name": "Enforce enforced_by",
-            "check": "For each non_negotiable, the runtime enforces the hard constraint via the mechanism its enforced_by points to.",
+            "check": "The executor MUST perform each bound assertion or confirmation when reached. On failure it may continue only as AISOP routes the failure. A model's report cannot stand in for this check.",
             "severity": "FAIL"
           },
           "R3": {
             "name": "Do Not Hide the Contract",
-            "check": "aisp_contract is in the user message; the runtime hands it to the model with the user message and MUST NOT hide or strip it. No separate render step is required. The instruction commands obedience via a strong directive.",
+            "check": "Before the first step a model context performs, the executor MUST supply the original entry sentence and the complete, unchanged business contract to that context, including each working sub-agent. If it supplies a reference, the executor MUST ensure that the context has read the material before the step. The contract MUST remain available when composing user-facing text, including the final answer.",
             "severity": "FAIL"
           },
           "R4": {
-            "name": "Open-World Validation of the Underlying AISOP Runtime",
-            "check": "The underlying AISOP runtime applies open-world validation (tolerates unknown keys on system.content and user.content) and does not gate on the protocol value (accepts 'AISP V1.0.0').",
+            "name": "Recognize AISP without fallback",
+            "check": "The executor MUST recognize the declared AISP protocol, exact entry and contract profile. A declared AISP program with an invalid entry or contract MUST fail explicitly. It MUST NOT fall back to ordinary AISOP execution. The executor MUST accept AISP's additional members in both message contents.",
             "severity": "FAIL"
           },
           "R5": {
@@ -131,34 +131,39 @@
           },
           "R7": {
             "name": "Honor execute_mode (Dispatch Fidelity)",
-            "check": "The runtime MUST honor each node's execute_mode (an inherited AISOP node-level field; AISOP spec §5.2.8). A node declared execute_mode 'agent' MUST be dispatched to an independent sub-agent and MUST NOT be collapsed inline. A node declared execute_mode 'inline' executes in the current context. If execute_mode is omitted, the runtime falls back to inline and static validation warns so dispatch intent can be made explicit. A conformant AISP skill MUST NOT declare any explicit execute_mode value other than inline or agent. execute_mode is a dispatch attribute honored by the runtime, NOT an enforced_by mechanism.",
+            "check": "The executor MUST honor `execute_mode` on the function. `inline` (the default) runs in the current context. `agent` requires independent sub-agent dispatch. If unavailable, the executor MUST NOT substitute inline execution. No other explicit mode is valid. A field on the graph node does not control dispatch.",
             "severity": "FAIL",
-            "how_to_verify": "Require matching agent dispatch evidence as implemented by the reference checker. For recorded events belonging to known inline nodes (including the omitted-mode default), require mode and dispatched_as to both be inline. This does not add mandatory inline-event coverage, authenticate events or certify all runtime behavior."
+            "how_to_verify": "The reference checker requires agent dispatch evidence for every agent declaration. A missing record means coverage is incomplete and does not establish inline execution. For recorded events belonging to known inline nodes (including the omitted-mode default), require mode and dispatched_as to both be inline. This does not add mandatory inline-event coverage, authenticate events or certify all runtime behavior."
+          },
+          "R8": {
+            "name": "Report termination and delivery",
+            "severity": "FAIL",
+            "check": "Report both how execution ended and what was delivered. Distinguish normal completion, an explicit stop, unhandled rejection or timeout, an error (node and type), and an exhausted limit (which limit). A handled error can lead to normal completion without delivery. On Stop begin no further steps. Account for effects already completed or in progress."
           }
         }
       },
       "enforced_by_grammar": {
         "description": "The enforced_by grammar — the policy-as-code binding that distinguishes AISP from prose skills.",
         "forms": {
-          "node_step_mechanism": "<node>.stepN:<mechanism> — a sys.* at a specific numeric execution step (most precise, recommended), e.g. 'interpret.step1:sys.assert'. Verified: node and numeric step exist and that step begins with that mechanism.",
-          "aisop_main": "aisop.main — enforced by graph topology (a required node/branch). Verified: the required node/branch exists.",
+          "node_step_mechanism": "<node>.stepN:sys.assert or <node>.stepN:sys.io.confirm. Check the complete call, step number, assertion expression where applicable, and reachability under §10.",
+          "aisop_main": "aisop.main requires a main graph. Review whether a necessary branch actually constrains all relevant paths.",
           "tools": "tools — enforced by the tools allow-list. Hard ONLY when the runtime truly enforces tool permissions; otherwise declarative only and MUST NOT be counted as a hard guarantee."
         },
-        "principle": "policy-as-prompt (NL rule; soft) vs policy-as-code (enforced_by -> sys.*; hard). Only the latter is a real guarantee. Hard guarantees come only from sys.*."
+        "principle": "A binding is a reference. Verify the mechanism, its execution path and its effect separately."
       },
       "discovery_contract": {
         "description": "The runtime-independent discovery contract.",
         "paths": {
-          "index": "Read aisp/aisp_list.json (default; safe; no execution; may be stale).",
-          "script": "Run `python -B aisp/aisp_list.py [--json]` (fresh; --json regenerates the index; needs python + execute permission and avoids __pycache__/ residue).",
+          "index": "Read aisp/aisp_list.json as data by default. No script runs. The index may be stale or untrusted.",
+          "script": "Review and trust the discovery script before running `python -B aisp/aisp_list.py`. Use --check to compare without writing or --json to regenerate the index.",
           "glob": "Glob aisp/*_aisp/aisp.aisop.json and read each aisp_contract (the script's internal logic)."
         },
         "truth_model": "The skill folder is the single source of truth; aisp_list.py is the generator; aisp_list.json is the cache.",
-        "script_safety": "aisp_list.py MUST be minimal, auditable, zero-dependency, and only write aisp_list.json with no other side effects."
+        "script_safety": "aisp_list.py MUST be minimal, auditable, zero-dependency, and only write aisp_list.json with no other side effects. Never publish a partial index after a scan failure. Filter internal_only rows before external discovery."
       },
-      "summary": "M1-M7 skill conformance + R1-R7 runtime conformance for AISP skills.",
+      "summary": "M1-M7 skill conformance + R1-R8 runtime conformance for AISP skills.",
       "loading_mode": "node",
-      "system_prompt": "AISP conformance standard and contract reference. Enforce skill-package conformance rigorously: a skill is first a legal AISOP program, then conformant to M1-M7. Hard guarantees come only from enforced_by -> sys.*; trust is never self-declared. Mirror User's exact language and script variant.\nAlign Axiom 0: Human Sovereignty and Wellbeing."
+      "system_prompt": "Check AISP identity, contract and M1-M7 under the AISP entry rule in §4.3. Verify R1-R8 from independent runtime evidence. Trust is never self-declared.\nAlign Axiom 0: Human Sovereignty and Wellbeing."
     }
   }
 ]

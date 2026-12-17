@@ -1,9 +1,9 @@
 # enforced_by Grammar Reference
 
 > Complete reference for the `non_negotiable[].enforced_by` binding grammar.
-> `enforced_by` is what turns a declared red line into a machine-verifiable guarantee — the AISP differentiator from prose skills.
+> M4 validates the reference. Verify the actual condition and enforcement separately.
 
-A `non_negotiable` entry pairs a natural-language `rule` with an `enforced_by` binding to a numeric `sys.*` step, graph topology or restricted tools. M4 can check the binding reference. Hardness requires the runtime to actually enforce the intended condition; the declaration, model memory and mechanism prefix are not themselves execution proof.
+Each `non_negotiable` entry pairs a natural-language `rule` with an `enforced_by` reference. For rules that protect the user, name the specific `sys.io.confirm` or `sys.assert` step that checks the condition.
 
 ---
 
@@ -11,9 +11,9 @@ A `non_negotiable` entry pairs a natural-language `rule` with an `enforced_by` b
 
 | Form | Meaning | Verification (conformance rule M4) |
 |------|---------|------------------------------------|
-| `<node>.stepN:<mechanism>` | A `sys.*` mechanism at a specific node and numeric execution step (most precise; recommended) | The named `functions[node][stepN]` exists AND that step begins with `<mechanism>` |
-| `aisop.main` | Enforced by graph topology — a required node / branch on the main flow | The required node / branch exists in `aisop.main` |
-| `tools` | Enforced by the `tools` allow-list — a capability is not granted | `tools` is restricted AND the runtime truly enforces tool permissions |
+| `<node>.stepN:<mechanism>` | An assertion or confirmation at a reachable numeric step | Require the complete `sys.assert` or `sys.io.confirm` call. |
+| `aisop.main` | Guidance to the model | Check only that the main graph exists. |
+| `tools` | A capability restriction | Check a non-empty restricted list and coverage of recognized calls. Verify actual enforcement under R6. |
 
 > **`tools` caveat.** `enforced_by: tools` is a hard constraint **only when the runtime truly enforces tool permissions**. On a runtime that does not enforce tool permissions, `tools` is merely a declarative constraint and MUST NOT be counted as a hard guarantee. A top-level runtime declaration is an attestation, not independent proof; strict validation requires event-backed trace evidence or provenance-bearing tool capability evidence.
 
@@ -25,10 +25,10 @@ Runtimes and registries MAY publish a tool capability declaration using [`schema
 
 | Layer | Carrier | Hardness | Enforced by |
 |-------|---------|----------|-------------|
-| policy-as-prompt | `rule` (NL), `functions` steps, `constraints` | Soft | The model's adherence |
-| policy-as-code | `enforced_by → sys.*`, graph topology, tool allow-list | Hard | The runtime |
+| policy-as-prompt | Rule text, `constraints` and `aisop.main` bindings | Guidance | The model reads the rule |
+| policy-as-code | Bound assertions, confirmations and enforced tool permissions | Hard only for the condition the executor actually enforces | The executor |
 
-The two layers are complementary: the contract exposes the rule to the model, and a conforming runtime must enforce its bound mechanism. Visibility does not prove model understanding; a static `sys.assert` reference does not prove expression support, evaluation or the rule's full semantics. Unverified runtime results must remain identified as such.
+R1 requires the executor to follow required nodes and never bypass confirmation. R2 requires it to perform each bound assertion or confirmation when reached and follow AISOP error routing on failure. A model report cannot substitute for the check. Under R3, each working context needs the original entry and complete contract before its first step.
 
 ---
 
@@ -43,7 +43,7 @@ From `yijing_aisp`:
 ```
 
 Verification: `functions.interpret.step1` exists and is
-`"sys.assert('hexagram != null', 'No hexagram has been cast')"` — it begins with `sys.assert`. ✓
+`"sys.assert('hexagram != null', 'No hexagram has been cast')"`. The complete call checks a variable before interpretation.
 
 ```json
 { "rule": "The reading must state it is for reflection, not deterministic prediction.", "enforced_by": "interpret.step4:sys.assert" }
@@ -55,12 +55,12 @@ Verification: `functions.interpret.step4` exists and is
 From `stock_analysis_aisp`:
 
 ```json
-{ "rule": "Every report must carry a not-advice disclaimer.", "enforced_by": "report.step2:sys.assert" }
+{ "rule": "The report must state it is informational only and not financial advice.", "enforced_by": "report.step2:sys.assert" }
 ```
 
-Verification: `functions.report.step2` exists and begins with `sys.assert` (compares the disclaimer to `Informational only; not financial advice.`). ✓
+`functions.report.step2` checks the fictional sample scope and the exact disclaimer `Informational only; not financial advice.` before returning the checked fields.
 
-### Form 2 — `aisop.main` (topology binding)
+### Form 2 — `aisop.main` (guidance)
 
 From `yijing_aisp`:
 
@@ -68,17 +68,17 @@ From `yijing_aisp`:
 { "rule": "Follow RUN aisop.main; never interpret before casting.", "enforced_by": "aisop.main" }
 ```
 
-Verification: the required ordering exists in the graph — `clarify --> cast --> interpret` — so `interpret` cannot be reached before `cast`. ✓
+The graph shows `clarify → cast → interpret`. For this binding M4 verifies only that the graph exists. Even a graph without a confirmation could pass a rule saying “ask before saving” if it named only `aisop.main`. Bind that rule to the actual confirmation step and check that the user approved the action before dispatch.
 
 ### Form 3 — `tools` (allow-list binding)
 
 From `stock_analysis_aisp`:
 
 ```json
-{ "rule": "Never place trades; analysis only.", "enforced_by": "tools" }
+{ "rule": "Use only the bundled EXMP data and indicator script. Never place, execute or recommend trades.", "enforced_by": "tools" }
 ```
 
-Verification: the `tools` allow-list does not include any trade-execution capability (e.g. no `broker` / order-placement tool). This is hard **only if** the runtime enforces tool permissions; otherwise it is declarative. ✓ (conditional)
+The list contains `filesystem` and `shell`. A shell can perform actions beyond named tools. Inspect the executor's actual restrictions and review the report itself. The list alone establishes neither the absence of trading capability nor the content of the answer.
 
 ---
 
@@ -86,11 +86,11 @@ Verification: the `tools` allow-list does not include any trade-execution capabi
 
 Conformance rule **M4** (`FAIL`) checks every `non_negotiable[].enforced_by`:
 
-1. **Parse the form.** Match against `<node>.stepN:<mechanism>`, `aisop.main`, or `tools`.
-2. **Path form** → assert `functions[node][stepN]` exists, `stepN` is a numeric execution step such as `step1`, and the step string begins with `<mechanism>`.
-3. **`aisop.main` form** → assert the required node / branch exists in the main graph.
-4. **`tools` form** → assert `tools` is restricted; record that hardness is conditional on runtime permission enforcement.
-5. **Phantom guarantee** → if the binding points to a node / numeric execution step / mechanism that does not exist, or to metadata such as `step_note`, emit `AISP_E_M4_PHANTOM` (FAIL). A red line that claims a guarantee it cannot deliver is worse than no red line.
+1. **Parse the form.** For a step, use `<node>.stepN:sys.assert` or `<node>.stepN:sys.io.confirm`. Use a positive decimal number without a leading zero. The other forms are exactly `aisop.main` and `tools`.
+2. **Check the step.** The complete call must match the named mechanism. A bound assertion needs a quoted AISOP expression with a variable reference. A variable name inside a literal does not qualify. Trace reachability from `aisop.main`, including branch and error paths, invoked subgraphs and reachable `map` iterators. A `wait_for` dependency alone does not execute its target. A proven unreachable binding fails. Incomplete analysis leaves reachability unverified and requires review.
+3. For `aisop.main`, check graph presence only. Review all relevant paths separately.
+4. For `tools`, check the restricted list against the calls used. `filesystem` covers `sys.io.read` and `sys.io.write`, `code` covers `sys.code.exec`, and `shell` covers `sys.run`, `sys.run.bg` and `sys.run.timeout`.
+5. A missing function or execution step fails with `AISP_E_M4_PHANTOM`. Invalid call bindings, invalid assertion expressions and unreachable checks have separate [diagnostics](error-codes.md).
 
 ---
 
@@ -102,7 +102,7 @@ Conformance rule **M4** (`FAIL`) checks every `non_negotiable[].enforced_by`:
 | `enforced_by: "interpret.step3"` (no mechanism) | Missing `:<mechanism>` — the binding is not verifiable (M4 FAIL `AISP_E_M4_NO_MECHANISM`) |
 | Naming the field `assert` | `assert` is `sys.assert` (deterministic check); the declaration field is `non_negotiable` |
 | Counting `enforced_by: tools` as hard on a permission-free runtime | `tools` is hard only when the runtime enforces permissions |
-| Relying on the `rule` prose alone | NL rules are policy-as-prompt (soft); hardness needs `sys.*` |
+| Relying on the `rule` prose alone | Instructions guide the model. Verify the specific check or permission boundary that the executor enforces. |
 
 ---
 
